@@ -173,7 +173,12 @@ function computeProjectedMessage(
 	if (timeToExhaustMs < remaining) {
 		return `Runs out ${formatDuration(remaining - timeToExhaustMs)} before reset`;
 	}
-	return `Resets ${formatDuration(timeToExhaustMs - remaining)} before exhaustion`;
+	// Headroom in hours is meaningless past the reset; state projected use at reset instead.
+	const projectedPct = Math.min(
+		100,
+		Math.round((f * (resetMs - startMs) * 100) / elapsed),
+	);
+	return `On pace for ~${projectedPct}% at reset`;
 }
 
 function DeepseekPeakBadge({ isPeak }: { isPeak: boolean }) {
