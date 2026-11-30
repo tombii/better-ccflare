@@ -409,6 +409,29 @@ describe("RateLimitProgress", () => {
 		expect(html).toContain("20%");
 	});
 
+	it("projects end-of-window usage instead of unbounded headroom when under pace", () => {
+		const fiveHourReset = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+		// Halfway through a 7-day window, 12% used -> on pace for 24% at reset.
+		const sevenDayReset = new Date(
+			Date.now() + 3.5 * 24 * 60 * 60 * 1000,
+		).toISOString();
+		const html = renderToStaticMarkup(
+			<RateLimitProgress
+				resetIso={fiveHourReset}
+				usageUtilization={12}
+				usageWindow="seven_day"
+				usageData={{
+					five_hour: { utilization: 0, resets_at: fiveHourReset },
+					seven_day: { utilization: 12, resets_at: sevenDayReset },
+				}}
+				provider="anthropic"
+				showWeekly
+			/>,
+		);
+		expect(html).toContain("On pace for ~24% at reset");
+		expect(html).not.toContain("before exhaustion");
+	});
+
 	// -------------------------------------------------------------------------
 	// Codex: OpenAI removed the 5-hour window on 2026-07-12 and restored it for
 	// Plus accounts on 2026-08-25 (Pro stays weekly-only). The 5-hour row is
