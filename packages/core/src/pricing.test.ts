@@ -502,33 +502,33 @@ describe("getModelRates", () => {
 		expect(cost).toBeCloseTo(1.5);
 	});
 
-	it.each([
-		"prompt",
-		"completion",
-	])("treats a missing %s rate as zero in reservations and recorded cost", async (missing) => {
-		global.fetch = vi.fn().mockResolvedValue({
-			ok: true,
-			json: async () => ({
-				object: "list",
-				data: [
-					{
-						id: "partial-price-model",
-						name: "Partial price model",
-						pricing:
-							missing === "prompt" ? { completion: 1.2 } : { prompt: 0.3 },
-					},
-				],
-			}),
-		} as Response);
-		const rates = await getModelRates("partial-price-model");
-		expect(rates?.input).toBe(missing === "prompt" ? 0 : 0.3);
-		expect(rates?.output).toBe(missing === "completion" ? 0 : 1.2);
-		const cost = await estimateCostUSD("partial-price-model", {
-			inputTokens: 1_000_000,
-			outputTokens: 1_000_000,
-		});
-		expect(cost).toBeCloseTo((rates?.input ?? 0) + (rates?.output ?? 0));
-	});
+	it.each(["prompt", "completion"])(
+		"treats a missing %s rate as zero in reservations and recorded cost",
+		async (missing) => {
+			global.fetch = vi.fn().mockResolvedValue({
+				ok: true,
+				json: async () => ({
+					object: "list",
+					data: [
+						{
+							id: "partial-price-model",
+							name: "Partial price model",
+							pricing:
+								missing === "prompt" ? { completion: 1.2 } : { prompt: 0.3 },
+						},
+					],
+				}),
+			} as Response);
+			const rates = await getModelRates("partial-price-model");
+			expect(rates?.input).toBe(missing === "prompt" ? 0 : 0.3);
+			expect(rates?.output).toBe(missing === "completion" ? 0 : 1.2);
+			const cost = await estimateCostUSD("partial-price-model", {
+				inputTokens: 1_000_000,
+				outputTokens: 1_000_000,
+			});
+			expect(cost).toBeCloseTo((rates?.input ?? 0) + (rates?.output ?? 0));
+		},
+	);
 
 	it("uses identical family fallback rates for reservations and recorded cost", async () => {
 		const rates = await getModelRates("claude-sonnet-unknown");

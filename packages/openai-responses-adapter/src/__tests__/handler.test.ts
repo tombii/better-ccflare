@@ -650,117 +650,118 @@ describe("handleResponsesRequest", () => {
 			type: "api_error",
 			code: "api_error",
 		},
-	])("preserves actionable upstream 403 errors: $message", async ({
-		upstream,
-		message,
-		type,
-		code,
-	}) => {
-		const req = new Request("http://localhost/v1/responses", {
-			method: "POST",
-			body: JSON.stringify({ model: "gpt-6-astra", input: "Hi" }),
-		});
-		const response = await handleResponsesRequest(
-			req,
-			new URL(req.url),
-			async () =>
-				new Response(JSON.stringify(upstream), {
-					status: 403,
-					headers: {
-						"content-type": "application/json",
-						"content-length": "123",
-						"content-encoding": "gzip",
-						"x-request-id": "upstream-request-id",
-					},
-				}),
-			{},
-		);
-		expect(response.status).toBe(403);
-		expect(await response.json()).toEqual({ error: { message, type, code } });
-		expect(response.headers.get("content-length")).toBeNull();
-		expect(response.headers.get("content-encoding")).toBeNull();
-		expect(response.headers.get("x-request-id")).toBe("upstream-request-id");
-	});
+	])(
+		"preserves actionable upstream 403 errors: $message",
+		async ({ upstream, message, type, code }) => {
+			const req = new Request("http://localhost/v1/responses", {
+				method: "POST",
+				body: JSON.stringify({ model: "gpt-6-astra", input: "Hi" }),
+			});
+			const response = await handleResponsesRequest(
+				req,
+				new URL(req.url),
+				async () =>
+					new Response(JSON.stringify(upstream), {
+						status: 403,
+						headers: {
+							"content-type": "application/json",
+							"content-length": "123",
+							"content-encoding": "gzip",
+							"x-request-id": "upstream-request-id",
+						},
+					}),
+				{},
+			);
+			expect(response.status).toBe(403);
+			expect(await response.json()).toEqual({ error: { message, type, code } });
+			expect(response.headers.get("content-length")).toBeNull();
+			expect(response.headers.get("content-encoding")).toBeNull();
+			expect(response.headers.get("x-request-id")).toBe("upstream-request-id");
+		},
+	);
 
 	test.each([
 		["text/html", "<html>Upstream access denied</html>"],
 		["application/json", "invalid JSON"],
 		["application/json", "null"],
-	])("reports upstream HTTP status for unrecognized %s errors", async (contentType, upstreamBody) => {
-		const req = new Request("http://localhost/v1/responses", {
-			method: "POST",
-			body: JSON.stringify({ model: "gpt-6-astra", input: "Hi" }),
-		});
-		const response = await handleResponsesRequest(
-			req,
-			new URL(req.url),
-			async () =>
-				new Response(upstreamBody, {
-					status: 403,
-					headers: { "content-type": contentType },
-				}),
-			{},
-		);
-		const body = await response.json();
-		expect(response.status).toBe(403);
-		expect(body.error.message).toContain("HTTP 403");
-		expect(body.error.message).toContain("proxy request logs");
-		expect(body.error.message).not.toContain(upstreamBody);
-	});
-
-	test.each([
-		true,
-		false,
-	])("validates non-streaming custom tool bridge input (valid: %s)", async (valid) => {
-		const patch =
-			"*** Begin Patch\n*** Add File: example.txt\n+hello\n*** End Patch";
-		const req = new Request("http://localhost/v1/responses", {
-			method: "POST",
-			body: JSON.stringify({
-				model: "gpt-6-astra",
-				input: "Create example.txt",
-				stream: false,
-				tools: [{ type: "custom", name: "apply_patch" }],
-			}),
-		});
-		const response = await handleResponsesRequest(
-			req,
-			new URL(req.url),
-			async () =>
-				new Response(
-					JSON.stringify({
-						...JSON.parse(ANTHROPIC_MESSAGE_BODY),
-						content: [
-							{
-								type: "tool_use",
-								id: "call_patch",
-								name: "apply_patch",
-								input: valid
-									? { input: patch }
-									: { unexpected: "invalid input" },
-							},
-						],
-						stop_reason: "tool_use",
-					}),
-					{ headers: { "content-type": "application/json" } },
-				),
-			{},
-		);
-		const body = await response.json();
-		if (valid) {
-			expect(response.status).toBe(200);
-			expect(body.output[0]).toMatchObject({
-				type: "custom_tool_call",
-				name: "apply_patch",
-				call_id: "call_patch",
-				input: patch,
+	])(
+		"reports upstream HTTP status for unrecognized %s errors",
+		async (contentType, upstreamBody) => {
+			const req = new Request("http://localhost/v1/responses", {
+				method: "POST",
+				body: JSON.stringify({ model: "gpt-6-astra", input: "Hi" }),
 			});
-		} else {
-			expect(response.status).toBe(502);
-			expect(body.error.type).toBe("invalid_response_error");
-			expect(body.output).toBeUndefined();
-		}
-	});
+			const response = await handleResponsesRequest(
+				req,
+				new URL(req.url),
+				async () =>
+					new Response(upstreamBody, {
+						status: 403,
+						headers: { "content-type": contentType },
+					}),
+				{},
+			);
+			const body = await response.json();
+			expect(response.status).toBe(403);
+			expect(body.error.message).toContain("HTTP 403");
+			expect(body.error.message).toContain("proxy request logs");
+			expect(body.error.message).not.toContain(upstreamBody);
+		},
+	);
+
+	test.each([true, false])(
+		"validates non-streaming custom tool bridge input (valid: %s)",
+		async (valid) => {
+			const patch =
+				"*** Begin Patch\n*** Add File: example.txt\n+hello\n*** End Patch";
+			const req = new Request("http://localhost/v1/responses", {
+				method: "POST",
+				body: JSON.stringify({
+					model: "gpt-6-astra",
+					input: "Create example.txt",
+					stream: false,
+					tools: [{ type: "custom", name: "apply_patch" }],
+				}),
+			});
+			const response = await handleResponsesRequest(
+				req,
+				new URL(req.url),
+				async () =>
+					new Response(
+						JSON.stringify({
+							...JSON.parse(ANTHROPIC_MESSAGE_BODY),
+							content: [
+								{
+									type: "tool_use",
+									id: "call_patch",
+									name: "apply_patch",
+									input: valid
+										? { input: patch }
+										: { unexpected: "invalid input" },
+								},
+							],
+							stop_reason: "tool_use",
+						}),
+						{ headers: { "content-type": "application/json" } },
+					),
+				{},
+			);
+			const body = await response.json();
+			if (valid) {
+				expect(response.status).toBe(200);
+				expect(body.output[0]).toMatchObject({
+					type: "custom_tool_call",
+					name: "apply_patch",
+					call_id: "call_patch",
+					input: patch,
+				});
+			} else {
+				expect(response.status).toBe(502);
+				expect(body.error.type).toBe("invalid_response_error");
+				expect(body.output).toBeUndefined();
+			}
+		},
+	);
 
 	test("translates VS Code additional_tools namespaces without changing native input", async () => {
 		const input = [

@@ -75,7 +75,7 @@ describe("TokenHarbor usage fetcher", () => {
 		expect(usage?.models).toHaveLength(4);
 		expect(requestedUrl).toBe("https://tokenharbor.ai/api/cli/free-tier");
 		expect(
-			(requestedInit?.headers as Record<string, string>).Authorization,
+			(requestedInit?.headers as Record<string, string>)?.Authorization,
 		).toBe("Bearer secret-key");
 	});
 

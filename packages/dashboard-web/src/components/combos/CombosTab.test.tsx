@@ -114,7 +114,7 @@ function setup(options: SetupOptions = {}) {
 	/** Opens the delete confirmation and returns its rendered text. */
 	function openDeleteDialog() {
 		const card = render().find((node) => node.type === ComboCard);
-		(card?.props.onDelete as () => void)();
+		(card?.props.onDelete as () => void)?.();
 		// First render observes the open dialog, the second the post-effect
 		// state (the keys query is only enabled once a delete is pending).
 		render();
@@ -138,7 +138,7 @@ describe("CombosTab delete confirmation", () => {
 			expect(deleteDialog(render())?.props.open).toBe(false);
 
 			const trash = render().find((node) => node.type === ComboCard);
-			(trash?.props.onDelete as () => void)();
+			(trash?.props.onDelete as () => void)?.();
 			expect(calls).toEqual([]);
 
 			const dialog = deleteDialog(render());
@@ -159,7 +159,7 @@ describe("CombosTab delete confirmation", () => {
 				(node) => node.type === Button && node.props.children === "Delete",
 			);
 			expect(confirm?.props.variant).toBe("destructive");
-			(confirm?.props.onClick as () => void)();
+			(confirm?.props.onClick as () => void)?.();
 			expect(calls).toEqual([combo.id]);
 			// Success closes the confirmation.
 			expect(deleteDialog(render())?.props.open).toBe(false);
@@ -172,13 +172,13 @@ describe("CombosTab delete confirmation", () => {
 		const { render, deleteDialog, calls, restore } = setup();
 		try {
 			const card = render().find((node) => node.type === ComboCard);
-			(card?.props.onDelete as () => void)();
+			(card?.props.onDelete as () => void)?.();
 			const dialog = deleteDialog(render());
 			const cancel = elements(dialog).find(
 				(node) => node.type === Button && node.props.children === "Cancel",
 			);
 			expect(cancel?.props.variant).toBe("outline");
-			(cancel?.props.onClick as () => void)();
+			(cancel?.props.onClick as () => void)?.();
 			expect(calls).toEqual([]);
 			expect(deleteDialog(render())?.props.open).toBe(false);
 		} finally {

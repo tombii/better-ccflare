@@ -106,7 +106,7 @@ describe("AutoRefreshScheduler — SQL cooldown guard (PR #200 bug 1)", () => {
 		);
 		expect(mainQuery).toBeDefined();
 
-		const [p0, p1, p2] = mainQuery?.params as number[];
+		const [p0, p1, p2] = (mainQuery?.params as number[]) ?? [];
 		// All three bind values must be the same 'now' snapshot
 		expect(p0).toBe(p1);
 		expect(p1).toBe(p2);

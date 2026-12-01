@@ -61,7 +61,7 @@ function countRawScopedFamilyRows(
 			kind?: string;
 			scope?: { model?: { display_name?: string | null } | null } | null;
 		} | null;
-		if (!row || row.kind !== "weekly_scoped") continue;
+		if (row?.kind !== "weekly_scoped") continue;
 		const name = row.scope?.model?.display_name?.trim();
 		if (!name) continue;
 		if (getModelFamily(name) === family) count++;

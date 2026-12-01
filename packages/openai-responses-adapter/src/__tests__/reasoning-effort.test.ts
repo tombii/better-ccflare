@@ -31,16 +31,17 @@ function baseRequest(reasoning?: unknown): ResponsesRequest {
 }
 
 describe("translateRequestToAnthropic reasoning effort", () => {
-	test.each([
-		...REASONING_EFFORT_VALUES,
-	])("carries reasoning.effort=%s into the internal reasoning field", (effort) => {
-		const result = translateRequestToAnthropic(
-			baseRequest({ effort, summary: "auto" }) as ResponsesRequest & {
-				input: never[];
-			},
-		);
-		expect(result.reasoning).toEqual({ effort });
-	});
+	test.each([...REASONING_EFFORT_VALUES])(
+		"carries reasoning.effort=%s into the internal reasoning field",
+		(effort) => {
+			const result = translateRequestToAnthropic(
+				baseRequest({ effort, summary: "auto" }) as ResponsesRequest & {
+					input: never[];
+				},
+			);
+			expect(result.reasoning).toEqual({ effort });
+		},
+	);
 
 	test("omits reasoning when the client sent no effort", () => {
 		for (const reasoning of [

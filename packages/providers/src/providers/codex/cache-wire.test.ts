@@ -72,41 +72,41 @@ function harness() {
 }
 
 describe("cache capture at final wire boundary", () => {
-	test.each([
-		false,
-		true,
-	])("same raw counters and identity on native=%s with SSE and JSON", async (native) => {
-		const { start, rows } = harness();
-		for (const sse of [true, false]) {
-			const observer = await start(`request-${sse}`, native);
-			const payload = sse ? event() : JSON.stringify(terminal);
-			const response = observer.response(
-				new Response(payload, {
-					headers: {
-						"content-type": sse ? "text/event-stream" : "application/json",
-						"x-request-id": "upstream-id",
-					},
-				}),
-			);
-			expect(await response.text()).toBe(payload);
-		}
-		const done = rows.filter((row) => row.event === "completed");
-		expect(done).toHaveLength(2);
-		expect(done[0]).toMatchObject({
-			path: native ? "native" : "legacy",
-			cache_counters_known: true,
-			cached_tokens: 0,
-			cache_write_tokens: null,
-			upstream_request_digest: cacheDigest("upstream-id"),
-			upstream_response_digest: cacheDigest(terminal.id),
-			agent_digest: cacheDigest("PRIVATE-AGENT-SENTINEL"),
-			identity_source: "caller",
-			gateway_request_digest: "a".repeat(64),
-			gateway_attempt_digest: "b".repeat(64),
-		});
-		expect(done[1].prior_input_prefix_preserved).toBe(true);
-		expect(JSON.stringify(rows)).not.toContain("PRIVATE-");
-	});
+	test.each([false, true])(
+		"same raw counters and identity on native=%s with SSE and JSON",
+		async (native) => {
+			const { start, rows } = harness();
+			for (const sse of [true, false]) {
+				const observer = await start(`request-${sse}`, native);
+				const payload = sse ? event() : JSON.stringify(terminal);
+				const response = observer.response(
+					new Response(payload, {
+						headers: {
+							"content-type": sse ? "text/event-stream" : "application/json",
+							"x-request-id": "upstream-id",
+						},
+					}),
+				);
+				expect(await response.text()).toBe(payload);
+			}
+			const done = rows.filter((row) => row.event === "completed");
+			expect(done).toHaveLength(2);
+			expect(done[0]).toMatchObject({
+				path: native ? "native" : "legacy",
+				cache_counters_known: true,
+				cached_tokens: 0,
+				cache_write_tokens: null,
+				upstream_request_digest: cacheDigest("upstream-id"),
+				upstream_response_digest: cacheDigest(terminal.id),
+				agent_digest: cacheDigest("PRIVATE-AGENT-SENTINEL"),
+				identity_source: "caller",
+				gateway_request_digest: "a".repeat(64),
+				gateway_attempt_digest: "b".repeat(64),
+			});
+			expect(done[1].prior_input_prefix_preserved).toBe(true);
+			expect(JSON.stringify(rows)).not.toContain("PRIVATE-");
+		},
+	);
 
 	test("captures final rewrites and repeated attempts separately, including pre-header errors", async () => {
 		const { start, rows } = harness();

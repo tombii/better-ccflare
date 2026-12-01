@@ -138,7 +138,7 @@ export async function getOpenAICompatibleModels(
 	ctx: ProxyContext,
 ): Promise<OpenAICompatibleModelListing | null> {
 	const account = await ctx.dbOps.getAccount(accountId);
-	if (!account || account.provider !== "openai-compatible") return null;
+	if (account?.provider !== "openai-compatible") return null;
 
 	try {
 		const models = await fetchLive(account);

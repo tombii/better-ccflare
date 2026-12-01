@@ -312,7 +312,7 @@ export async function getCodexModels(
 	ctx: ProxyContext,
 ): Promise<CodexModelListing | null> {
 	const account = await ctx.dbOps.getAccount(accountId);
-	if (!account || account.provider !== "codex") return null;
+	if (account?.provider !== "codex") return null;
 
 	try {
 		const models = await fetchLive(account, ctx);
