@@ -168,7 +168,10 @@ export class APIRouter {
 		string,
 		(req: Request, url: URL) => Response | Promise<Response>
 	>;
-	private authService: AuthService;
+	/** One AuthService per process: the proxy fallback in server.ts reuses this
+	 * instance, so a request that falls through is authenticated (and its API
+	 * key usage stamped) once (#578). */
+	readonly authService: AuthService;
 	private qwenStatusHandler: (sessionId: string) => Response;
 	private codexStatusHandler: (sessionId: string) => Response;
 	private codebuddyStatusHandler: (sessionId: string) => Response;

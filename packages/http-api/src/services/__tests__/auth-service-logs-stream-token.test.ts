@@ -35,7 +35,7 @@ async function makeDbOpsWithHashedKey(): Promise<DatabaseOperations> {
 	return {
 		countActiveApiKeys: async () => 1,
 		getActiveApiKeys: async () => [keyRecord],
-		updateApiKeyUsage: () => {},
+		updateApiKeyUsage: async () => {},
 	} as unknown as DatabaseOperations;
 }
 

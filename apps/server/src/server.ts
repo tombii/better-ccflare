@@ -34,7 +34,7 @@ import {
 	DatabaseFactory,
 	initPayloadEncryption,
 } from "@better-ccflare/database";
-import { AlertService, APIRouter, AuthService } from "@better-ccflare/http-api";
+import { AlertService, APIRouter } from "@better-ccflare/http-api";
 import {
 	LeastUsedStrategy,
 	SessionAffinityStrategy,
@@ -1625,12 +1625,10 @@ export default async function startServer(options?: {
 		localControlSecret,
 	});
 
-	// Initialize AuthService for proxy authentication
-	const authService = new AuthService(
-		dbOps,
-		internalProbeSecret,
-		localControlSecret,
-	);
+	// Proxy authentication reuses the router's AuthService — one instance per
+	// process, so a request that falls through to the proxy is authenticated
+	// and usage-stamped once (#578).
+	const authService = apiRouter.authService;
 
 	// Run startup maintenance once (cleanup only) - fire and forget
 	runStartupMaintenance(dbOps).catch((err) => {
