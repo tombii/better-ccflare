@@ -43,6 +43,15 @@ async function makeDbOps(
 	return { dbOps, stamps };
 }
 
+/** Waits until `predicate` holds, for up to ~1s, so tests never race the scrypt
+ * verification that runs inside validateApiKey. */
+async function waitFor(predicate: () => boolean): Promise<void> {
+	const deadline = Date.now() + 1000;
+	while (!predicate() && Date.now() < deadline) {
+		await new Promise((resolve) => setTimeout(resolve, 5));
+	}
+}
+
 function proxyRequest(path = "/v1/messages"): Request {
 	return new Request(`http://localhost${path}`, {
 		method: "POST",
@@ -63,6 +72,41 @@ describe("AuthService — usage stamped once per request (#578)", () => {
 		expect(second.isAuthenticated).toBe(true);
 		expect(second.apiKeyId).toBe(first.apiKeyId);
 		expect(first.apiKeyId).toBe("key-1");
+		expect(stamps).toEqual(["key-1"]);
+	});
+
+	it("shares one pending decision between overlapping calls for the same Request", async () => {
+		// The first authentication blocks on this gate until the second call has
+		// been started, so both are provably in flight together: a decision
+		// recorded only after the first call settles would let the second
+		// authenticate (and stamp usage) again.
+		let releaseGate: () => void = () => {};
+		const gate = new Promise<void>((resolve) => {
+			releaseGate = resolve;
+		});
+		const { dbOps, stamps } = await makeDbOps(() => gate);
+		const auth = new AuthService(dbOps);
+		const req = proxyRequest();
+
+		const first = auth.authenticateRequest(req, "/v1/messages", "POST");
+		const second = auth.authenticateRequest(req, "/v1/messages", "POST");
+
+		await waitFor(() => stamps.length > 0);
+		// Give a second, wrongly-started authentication time to stamp.
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		const stampsWhilePending = stamps.length;
+		releaseGate();
+
+		const results = await Promise.all([first, second]);
+		expect(stampsWhilePending).toBe(1);
+		expect(results.map((result) => result.isAuthenticated)).toEqual([
+			true,
+			true,
+		]);
+		expect(results.map((result) => result.apiKeyId)).toEqual([
+			"key-1",
+			"key-1",
+		]);
 		expect(stamps).toEqual(["key-1"]);
 	});
 
