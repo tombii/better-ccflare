@@ -42,6 +42,7 @@ import {
 	getComboSlotInfo,
 	getDeferredCandidates,
 	getModelFamilyExhaustionInfo,
+	getProviderExclusionDenial,
 	interceptAndModifyRequest,
 	isAccountAllowedForApiKey,
 	isComboSessionFallbackDisabled,
@@ -51,6 +52,7 @@ import {
 	isRefreshTokenLikelyExpired,
 	isVisionUnsupported,
 	markTrustedNativeResponses,
+	type ProviderExclusionDenial,
 	type ProxyContext,
 	prepareRequestBody,
 	proxyUnauthenticated,
@@ -133,6 +135,38 @@ function createForceAccountModelResponse(model: string): Response {
 				message: `No available account can serve "${model}", and forcing the account model is enabled so no substitute was used.`,
 				code: "force_account_model_no_account",
 				model,
+			},
+		}),
+		{
+			status: 503,
+			headers: { "Content-Type": "application/json" },
+		},
+	);
+}
+
+/**
+ * The account named by `x-better-ccflare-account-id` uses a provider this
+ * request excludes (e.g. the responses adapter excludes Anthropic OAuth for
+ * Codex CLI traffic).
+ *
+ * 503 like the neighbouring refusals, but no Retry-After: waiting does not
+ * make a pinned account's provider acceptable.
+ */
+function createProviderExcludedResponse(
+	denial: ProviderExclusionDenial,
+): Response {
+	return new Response(
+		JSON.stringify({
+			type: "error",
+			error: {
+				// `service_unavailable_error` is listed in LOCAL_REFUSAL_ERROR_TYPES,
+				// so the auto-refresh scheduler treats this as a local refusal
+				// without any change on its side.
+				type: "service_unavailable_error",
+				code: "provider_excluded",
+				message: `Account "${denial.accountName}" uses provider "${denial.provider}", which this request excludes.`,
+				account: denial.accountName,
+				provider: denial.provider,
 			},
 		}),
 		{
@@ -1246,6 +1280,19 @@ async function handleProxyRequest(
 					restricted_by: restrictionDenial.scope,
 				}),
 				code,
+				0,
+				null,
+			);
+		}
+
+		// A pinned account whose provider this request excludes is another policy
+		// decision, so it must not fall through to pool_exhausted below: that 503
+		// advertises a Retry-After for a condition no amount of waiting changes.
+		const providerExclusion = getProviderExclusionDenial(requestMeta);
+		if (providerExclusion) {
+			return await returnRefusal(
+				createProviderExcludedResponse(providerExclusion),
+				"provider_excluded",
 				0,
 				null,
 			);
