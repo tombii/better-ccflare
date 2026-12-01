@@ -82,6 +82,29 @@ function parseEventData(event: { event?: string; data?: string }): any {
 	return JSON.parse(event.data);
 }
 
+/**
+ * Assert that no content_block_delta targets an index that already saw a
+ * content_block_stop: the client drops such a delta, so the text would vanish.
+ */
+function expectNoDeltaAfterStop(
+	events: Array<{ event?: string; data?: string }>,
+) {
+	const stopped = new Set<number>();
+	const offenders: Array<{ index: number; deltaType: string }> = [];
+	for (const event of events) {
+		if (event.event === "content_block_stop") {
+			stopped.add(parseEventData(event).index);
+		}
+		if (event.event === "content_block_delta") {
+			const data = parseEventData(event);
+			if (stopped.has(data.index)) {
+				offenders.push({ index: data.index, deltaType: data.delta?.type });
+			}
+		}
+	}
+	expect(offenders).toEqual([]);
+}
+
 // ── sanitizeHeaders ──────────────────────────────────────────────────────────
 
 describe("sanitizeHeaders", () => {
@@ -2024,5 +2047,466 @@ describe("transformStreamingResponse — block index assignment", () => {
 		expect(new Set(indices).size).toBe(2);
 		// Must be 0 and 1 (monotonically assigned)
 		expect(indices.sort()).toEqual([0, 1]);
+	});
+});
+
+describe("transformStreamingResponse — deltas that mix content with tool calls, and reopened blocks", () => {
+	it("keeps text that shares a delta with the first tool call", async () => {
+		const upstream = makeOpenAIStream([
+			JSON.stringify({
+				id: "c1",
+				model: "gpt-4",
+				choices: [
+					{
+						index: 0,
+						delta: {
+							content: "Answer.",
+							tool_calls: [
+								{
+									index: 0,
+									id: "call_1",
+									type: "function",
+									function: { name: "get_weather", arguments: "{}" },
+								},
+							],
+						},
+						finish_reason: null,
+					},
+				],
+			}),
+			"[DONE]",
+		]);
+		const events = parseSSEEvents(
+			await readStream(transformStreamingResponse(upstream).body),
+		);
+
+		const starts = events
+			.filter((e) => e.event === "content_block_start")
+			.map(parseEventData);
+		expect(starts.map((s) => s.content_block.type)).toEqual([
+			"text",
+			"tool_use",
+		]);
+		expect(starts.map((s) => s.index)).toEqual([0, 1]);
+
+		const textDelta = events.find(
+			(e) =>
+				e.event === "content_block_delta" &&
+				parseEventData(e).delta?.type === "text_delta",
+		);
+		expect(textDelta).toBeDefined();
+		if (!textDelta) throw new Error("expected text_delta event");
+		expect(parseEventData(textDelta).index).toBe(0);
+		expect(parseEventData(textDelta).delta.text).toBe("Answer.");
+
+		const textStopPos = events.findIndex(
+			(e) => e.event === "content_block_stop" && parseEventData(e).index === 0,
+		);
+		const toolStartPos = events.findIndex(
+			(e) =>
+				e.event === "content_block_start" &&
+				parseEventData(e).content_block?.type === "tool_use",
+		);
+		expect(textStopPos).toBeGreaterThan(-1);
+		expect(textStopPos).toBeLessThan(toolStartPos);
+
+		const jsonDelta = events.find(
+			(e) =>
+				e.event === "content_block_delta" &&
+				parseEventData(e).delta?.type === "input_json_delta",
+		);
+		expect(jsonDelta).toBeDefined();
+		if (!jsonDelta) throw new Error("expected input_json_delta event");
+		expect(parseEventData(jsonDelta).index).toBe(1);
+		expect(parseEventData(jsonDelta).delta.partial_json).toBe("{}");
+
+		const stopIndices = events
+			.filter((e) => e.event === "content_block_stop")
+			.map((e) => parseEventData(e).index);
+		expect(stopIndices.sort()).toEqual([0, 1]);
+
+		expect(
+			events.map(parseEventData).find((d) => d.type === "message_delta")?.delta
+				.stop_reason,
+		).toBe("tool_use");
+		expectNoDeltaAfterStop(events);
+	});
+
+	it("keeps reasoning_content that shares a delta with the first tool call", async () => {
+		const upstream = makeOpenAIStream([
+			JSON.stringify({
+				id: "c1",
+				model: "deepseek-r1",
+				choices: [
+					{
+						index: 0,
+						delta: {
+							reasoning_content: "Think.",
+							tool_calls: [
+								{
+									index: 0,
+									id: "call_1",
+									type: "function",
+									function: { name: "get_weather", arguments: "{}" },
+								},
+							],
+						},
+						finish_reason: null,
+					},
+				],
+			}),
+			"[DONE]",
+		]);
+		const events = parseSSEEvents(
+			await readStream(transformStreamingResponse(upstream).body),
+		);
+
+		const starts = events
+			.filter((e) => e.event === "content_block_start")
+			.map(parseEventData);
+		expect(starts.map((s) => s.content_block.type)).toEqual([
+			"thinking",
+			"tool_use",
+		]);
+		expect(starts.map((s) => s.index)).toEqual([0, 1]);
+
+		const thinkingDelta = events.find(
+			(e) =>
+				e.event === "content_block_delta" &&
+				parseEventData(e).delta?.type === "thinking_delta",
+		);
+		expect(thinkingDelta).toBeDefined();
+		if (!thinkingDelta) throw new Error("expected thinking_delta event");
+		expect(parseEventData(thinkingDelta).index).toBe(0);
+		expect(parseEventData(thinkingDelta).delta.thinking).toBe("Think.");
+
+		const thinkingStopPos = events.findIndex(
+			(e) => e.event === "content_block_stop" && parseEventData(e).index === 0,
+		);
+		const toolStartPos = events.findIndex(
+			(e) =>
+				e.event === "content_block_start" &&
+				parseEventData(e).content_block?.type === "tool_use",
+		);
+		expect(thinkingStopPos).toBeGreaterThan(-1);
+		expect(thinkingStopPos).toBeLessThan(toolStartPos);
+
+		const stopIndices = events
+			.filter((e) => e.event === "content_block_stop")
+			.map((e) => parseEventData(e).index);
+		expect(stopIndices.sort()).toEqual([0, 1]);
+		expect(new Set(stopIndices).size).toBe(stopIndices.length);
+
+		expect(
+			events.map(parseEventData).find((d) => d.type === "message_delta")?.delta
+				.stop_reason,
+		).toBe("tool_use");
+		expectNoDeltaAfterStop(events);
+	});
+
+	it("reopens the thinking block at the next index when reasoning resumes after text", async () => {
+		const upstream = makeOpenAIStream([
+			JSON.stringify({
+				id: "c1",
+				model: "deepseek-r1",
+				choices: [
+					{
+						index: 0,
+						delta: { reasoning_content: "a" },
+						finish_reason: null,
+					},
+				],
+			}),
+			JSON.stringify({
+				id: "c1",
+				model: "deepseek-r1",
+				choices: [{ index: 0, delta: { content: "b" }, finish_reason: null }],
+			}),
+			JSON.stringify({
+				id: "c1",
+				model: "deepseek-r1",
+				choices: [
+					{
+						index: 0,
+						delta: { reasoning_content: "c" },
+						finish_reason: null,
+					},
+				],
+			}),
+			"[DONE]",
+		]);
+		const events = parseSSEEvents(
+			await readStream(transformStreamingResponse(upstream).body),
+		);
+
+		const starts = events
+			.filter((e) => e.event === "content_block_start")
+			.map(parseEventData);
+		expect(starts.map((s) => s.content_block.type)).toEqual([
+			"thinking",
+			"text",
+			"thinking",
+		]);
+		expect(starts.map((s) => s.index)).toEqual([0, 1, 2]);
+
+		const deltas = events
+			.filter((e) => e.event === "content_block_delta")
+			.map(parseEventData);
+		expect(deltas).toEqual([
+			{
+				type: "content_block_delta",
+				index: 0,
+				delta: { type: "thinking_delta", thinking: "a" },
+			},
+			{
+				type: "content_block_delta",
+				index: 1,
+				delta: { type: "text_delta", text: "b" },
+			},
+			{
+				type: "content_block_delta",
+				index: 2,
+				delta: { type: "thinking_delta", thinking: "c" },
+			},
+		]);
+
+		const stopIndices = events
+			.filter((e) => e.event === "content_block_stop")
+			.map((e) => parseEventData(e).index);
+		expect(stopIndices).toHaveLength(3);
+		expect(stopIndices).toEqual([0, 1, 2]);
+
+		const textStartPos = events.findIndex(
+			(e) => e.event === "content_block_start" && parseEventData(e).index === 1,
+		);
+		const stopAt0Pos = events.findIndex(
+			(e) => e.event === "content_block_stop" && parseEventData(e).index === 0,
+		);
+		const secondThinkingStartPos = events.findIndex(
+			(e) => e.event === "content_block_start" && parseEventData(e).index === 2,
+		);
+		const stopAt1Pos = events.findIndex(
+			(e) => e.event === "content_block_stop" && parseEventData(e).index === 1,
+		);
+		expect(stopAt0Pos).toBeLessThan(textStartPos);
+		expect(stopAt1Pos).toBeLessThan(secondThinkingStartPos);
+
+		const terminal = events.map(parseEventData);
+		const lastStopPos = events.findLastIndex(
+			(e) => e.event === "content_block_stop",
+		);
+		expect(parseEventData(events[lastStopPos]).index).toBe(2);
+		const messageDeltaPos = events.findIndex(
+			(e) => e.event === "message_delta",
+		);
+		expect(lastStopPos).toBeLessThan(messageDeltaPos);
+		expect(
+			terminal.find((d) => d.type === "message_delta")?.delta.stop_reason,
+		).toBe("end_turn");
+		expectNoDeltaAfterStop(events);
+	});
+
+	it("reopens the text block at the next index when text resumes after a tool call", async () => {
+		const upstream = makeOpenAIStream([
+			JSON.stringify({
+				id: "c1",
+				model: "gpt-4",
+				choices: [{ index: 0, delta: { content: "a" }, finish_reason: null }],
+			}),
+			JSON.stringify({
+				id: "c1",
+				model: "gpt-4",
+				choices: [
+					{
+						index: 0,
+						delta: {
+							tool_calls: [
+								{
+									index: 0,
+									id: "call_1",
+									type: "function",
+									function: { name: "f", arguments: "{}" },
+								},
+							],
+						},
+						finish_reason: null,
+					},
+				],
+			}),
+			JSON.stringify({
+				id: "c1",
+				model: "gpt-4",
+				choices: [{ index: 0, delta: { content: "b" }, finish_reason: null }],
+			}),
+			"[DONE]",
+		]);
+		const events = parseSSEEvents(
+			await readStream(transformStreamingResponse(upstream).body),
+		);
+
+		const starts = events
+			.filter((e) => e.event === "content_block_start")
+			.map(parseEventData);
+		expect(starts.map((s) => s.content_block.type)).toEqual([
+			"text",
+			"tool_use",
+			"text",
+		]);
+		expect(starts.map((s) => s.index)).toEqual([0, 1, 2]);
+
+		const textDeltas = events
+			.filter(
+				(e) =>
+					e.event === "content_block_delta" &&
+					parseEventData(e).delta?.type === "text_delta",
+			)
+			.map(parseEventData);
+		expect(textDeltas.map((d) => [d.index, d.delta.text])).toEqual([
+			[0, "a"],
+			[2, "b"],
+		]);
+
+		const stopIndices = events
+			.filter((e) => e.event === "content_block_stop")
+			.map((e) => parseEventData(e).index);
+		expect(stopIndices.sort()).toEqual([0, 1, 2]);
+
+		expect(
+			events.map(parseEventData).find((d) => d.type === "message_delta")?.delta
+				.stop_reason,
+		).toBe("tool_use");
+		expectNoDeltaAfterStop(events);
+	});
+
+	it("closes the last reopened text block when text and reasoning alternate four times", async () => {
+		const chunk = (delta: Record<string, string>) =>
+			JSON.stringify({
+				id: "c1",
+				model: "deepseek-r1",
+				choices: [{ index: 0, delta, finish_reason: null }],
+			});
+		const upstream = makeOpenAIStream([
+			chunk({ reasoning_content: "a" }),
+			chunk({ content: "b" }),
+			chunk({ reasoning_content: "c" }),
+			chunk({ content: "d" }),
+			"[DONE]",
+		]);
+		const events = parseSSEEvents(
+			await readStream(transformStreamingResponse(upstream).body),
+		);
+
+		const starts = events
+			.filter((e) => e.event === "content_block_start")
+			.map(parseEventData);
+		expect(starts.map((s) => s.content_block.type)).toEqual([
+			"thinking",
+			"text",
+			"thinking",
+			"text",
+		]);
+		expect(starts.map((s) => s.index)).toEqual([0, 1, 2, 3]);
+
+		const lastStop = events
+			.filter((e) => e.event === "content_block_stop")
+			.at(-1);
+		expect(lastStop).toBeDefined();
+		if (!lastStop) throw new Error("expected content_block_stop event");
+		expect(parseEventData(lastStop).index).toBe(3);
+		expectNoDeltaAfterStop(events);
+	});
+
+	it("reopens the thinking block when reasoning resumes after text and closes it on flush (no [DONE])", async () => {
+		const upstream = makeOpenAIStream([
+			JSON.stringify({
+				id: "c1",
+				model: "deepseek-r1",
+				choices: [
+					{
+						index: 0,
+						delta: { reasoning_content: "a" },
+						finish_reason: null,
+					},
+				],
+			}),
+			JSON.stringify({
+				id: "c1",
+				model: "deepseek-r1",
+				choices: [{ index: 0, delta: { content: "b" }, finish_reason: null }],
+			}),
+			JSON.stringify({
+				id: "c1",
+				model: "deepseek-r1",
+				choices: [
+					{
+						index: 0,
+						delta: { reasoning_content: "c" },
+						finish_reason: "stop",
+					},
+				],
+			}),
+		]);
+		const events = parseSSEEvents(
+			await readStream(transformStreamingResponse(upstream).body),
+		);
+
+		const stopAt2Pos = events.findIndex(
+			(e) => e.event === "content_block_stop" && parseEventData(e).index === 2,
+		);
+		const messageDeltaPos = events.findIndex(
+			(e) => e.event === "message_delta",
+		);
+		expect(stopAt2Pos).toBeGreaterThan(-1);
+		expect(stopAt2Pos).toBeLessThan(messageDeltaPos);
+		expect(
+			events.map(parseEventData).find((d) => d.type === "message_delta")?.delta
+				.stop_reason,
+		).toBe("end_turn");
+		expectNoDeltaAfterStop(events);
+	});
+
+	it("closes a text block that opens after a tool call on flush (no [DONE])", async () => {
+		const upstream = makeOpenAIStream([
+			JSON.stringify({
+				id: "c1",
+				model: "gpt-4",
+				choices: [
+					{
+						index: 0,
+						delta: {
+							content: "Answer.",
+							tool_calls: [
+								{
+									index: 0,
+									id: "call_1",
+									type: "function",
+									function: { name: "f", arguments: "{}" },
+								},
+							],
+						},
+						finish_reason: null,
+					},
+				],
+			}),
+			JSON.stringify({
+				id: "c1",
+				model: "gpt-4",
+				choices: [{ index: 0, delta: { content: "b" }, finish_reason: "stop" }],
+			}),
+		]);
+		const events = parseSSEEvents(
+			await readStream(transformStreamingResponse(upstream).body),
+		);
+
+		const stopIndices = events
+			.filter((e) => e.event === "content_block_stop")
+			.map((e) => parseEventData(e).index);
+		expect(stopIndices.sort()).toEqual([0, 1, 2]);
+
+		expect(
+			events.map(parseEventData).find((d) => d.type === "message_delta")?.delta
+				.stop_reason,
+		).toBe("tool_use");
+		expectNoDeltaAfterStop(events);
 	});
 });
