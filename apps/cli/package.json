@@ -27,9 +27,6 @@
 		"prepublishOnly": "cp ../../README.md . && bun run --cwd ../.. build:dashboard && bun run build && jq 'del(.dependencies[\"@better-ccflare/cli-commands\", \"@better-ccflare/config\", \"@better-ccflare/core\", \"@better-ccflare/core-di\", \"@better-ccflare/database\", \"@better-ccflare/logger\", \"@better-ccflare/server\"])' package.json > package.json.tmp && mv package.json.tmp package.json",
 		"postpublish": "chmod +x dist/better-ccflare"
 	},
-	"engines": {
-		"node": ">=22.0.0"
-	},
 	"dependencies": {
 		"dotenv": "^17.4.2"
 	},
