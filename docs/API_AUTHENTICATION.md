@@ -423,7 +423,7 @@ echo "✅ API keys generated for deployment"
 ### Docker Integration
 ```dockerfile
 # Dockerfile.example
-FROM node:18-alpine
+FROM node:26-alpine
 
 # Install better-ccflare
 RUN npm install -g better-ccflare
