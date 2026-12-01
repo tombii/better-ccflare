@@ -1,11 +1,14 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { DatabaseOperations } from "@better-ccflare/database";
+import { Logger } from "@better-ccflare/logger";
 import {
 	type ApiKey,
 	type ApiKeyRole,
 	NodeCryptoUtils,
 } from "@better-ccflare/types";
 import { extractApiKey } from "./extract-api-key";
+
+const log = new Logger("AuthService");
 
 /**
  * Constant-time string comparison for secrets (internal-probe secret,
@@ -110,6 +113,15 @@ export class AuthService {
 	 * these are ephemeral (60s TTL) and only ever needed within the same
 	 * server process that minted them. */
 	private streamTokens = new Map<string, StreamTokenRecord>();
+	/** One authentication decision per Request object, keyed by path + method.
+	 * The router authenticates a request before route matching and the server
+	 * authenticates the same request again when it falls through to the proxy;
+	 * without this the API key was validated and its usage stamped twice
+	 * (#578). WeakMap keying means no record outlives its request. */
+	private readonly authDecisions = new WeakMap<
+		Request,
+		{ path: string; method: string; result: Promise<AuthenticationResult> }
+	>();
 
 	constructor(
 		dbOps: DatabaseOperations,
@@ -197,8 +209,16 @@ export class AuthService {
 				keyRecord.hashedKey,
 			);
 			if (isValid) {
-				// Update usage statistics
-				this.dbOps.updateApiKeyUsage(keyRecord.id, Date.now());
+				// Usage stamping is best-effort: the key is already valid, so a
+				// failed write is logged rather than failing the request (and
+				// must not surface as an unhandled rejection).
+				this.dbOps
+					.updateApiKeyUsage(keyRecord.id, Date.now())
+					.catch((err) =>
+						log.error(
+							`Failed to stamp usage for API key ${keyRecord.id}: ${err}`,
+						),
+					);
 
 				return {
 					isAuthenticated: true,
@@ -481,9 +501,26 @@ export class AuthService {
 	}
 
 	/**
-	 * Authenticate a request
+	 * Authenticate a request, reusing the decision already made for this
+	 * Request object when it is asked about the same path and method.
 	 */
 	async authenticateRequest(
+		req: Request,
+		path: string,
+		method: string,
+	): Promise<AuthenticationResult> {
+		const cached = this.authDecisions.get(req);
+		if (cached && cached.path === path && cached.method === method) {
+			return cached.result;
+		}
+		const result = this.authenticateUncached(req, path, method);
+		// Stored before it settles so a concurrent second call joins this run
+		// instead of starting another one.
+		this.authDecisions.set(req, { path, method, result });
+		return result;
+	}
+
+	private async authenticateUncached(
 		req: Request,
 		path: string,
 		method: string,
