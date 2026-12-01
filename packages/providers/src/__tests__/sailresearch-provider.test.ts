@@ -59,9 +59,9 @@ describe("sailresearch provider registration", () => {
 
 	it("builds the Sail count_tokens URL without duplicating /v1", () => {
 		const provider = getProvider("sailresearch");
-		expect(
-			provider?.buildUrl("/v1/messages/count_tokens", "", undefined),
-		).toBe("https://api.sailresearch.com/v1/messages/count_tokens");
+		expect(provider?.buildUrl("/v1/messages/count_tokens", "", undefined)).toBe(
+			"https://api.sailresearch.com/v1/messages/count_tokens",
+		);
 	});
 
 	it("authenticates with a Bearer Authorization header, not x-api-key", () => {
@@ -108,9 +108,12 @@ describe("sailresearch model mapping", () => {
 		"claude-opus-4-5",
 		"claude-sonnet-4-5",
 		"claude-haiku-4-5",
-	])("maps %s to the Sail default when the account has no mappings", async (model) => {
-		expect(await transformedModel(model)).toBe(SAIL_DEFAULT);
-	});
+	])(
+		"maps %s to the Sail default when the account has no mappings",
+		async (model) => {
+			expect(await transformedModel(model)).toBe(SAIL_DEFAULT);
+		},
+	);
 
 	it("leaves a non-Claude id unchanged", async () => {
 		expect(await transformedModel(SAIL_DEFAULT)).toBe(SAIL_DEFAULT);

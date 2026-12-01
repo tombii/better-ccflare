@@ -267,42 +267,45 @@ describe("Mistral cache-affinity wiring through proxyWithAccount", () => {
 	it.each([
 		["global", "https://api.mistral.ai/v1", "api.mistral.ai"],
 		["EU", "https://api.eu.mistral.ai/v1", "api.eu.mistral.ai"],
-	])("pre-strips cache_control and sends x-affinity to the %s Mistral endpoint in one call", async (_label, endpoint, expectedHost) => {
-		const { fetchMock, requests } = installUpstream();
-		const result = await runProxy(
-			makeAccount(endpoint, { id: `acc-mistral-${expectedHost}` }),
-			makeRequestBody(),
-			makeProxyContext(),
-			makeRequestMeta(SESSION_UUID),
-		);
+	])(
+		"pre-strips cache_control and sends x-affinity to the %s Mistral endpoint in one call",
+		async (_label, endpoint, expectedHost) => {
+			const { fetchMock, requests } = installUpstream();
+			const result = await runProxy(
+				makeAccount(endpoint, { id: `acc-mistral-${expectedHost}` }),
+				makeRequestBody(),
+				makeProxyContext(),
+				makeRequestMeta(SESSION_UUID),
+			);
 
-		expect(result?.status).toBe(200);
-		// The converted response also reached the client-forwarding seam.
-		expect(capturedForward?.status).toBe(200);
-		// Exactly one upstream call: the pre-strip exists precisely so no
-		// 422-then-retry round trip is spent learning that Mistral rejects
-		// cache_control.
-		expect(fetchMock.mock.calls.length).toBe(1);
-		expect(requests).toHaveLength(1);
+			expect(result?.status).toBe(200);
+			// The converted response also reached the client-forwarding seam.
+			expect(capturedForward?.status).toBe(200);
+			// Exactly one upstream call: the pre-strip exists precisely so no
+			// 422-then-retry round trip is spent learning that Mistral rejects
+			// cache_control.
+			expect(fetchMock.mock.calls.length).toBe(1);
+			expect(requests).toHaveLength(1);
 
-		const sent = requests[0] as CapturedUpstream;
-		expect(new URL(sent.url).hostname).toBe(expectedHost);
-		expect(sent.url).toBe(`${endpoint}/chat/completions`);
+			const sent = requests[0] as CapturedUpstream;
+			expect(new URL(sent.url).hostname).toBe(expectedHost);
+			expect(sent.url).toBe(`${endpoint}/chat/completions`);
 
-		// Non-vacuity guard: the derivation must actually produce an id, or
-		// `headers.get(...) === null` would compare equal to a null expected
-		// value and assert nothing.
-		expect(expectedAffinity).toMatch(/^ccflare-mistral-[0-9a-f]{32}$/);
-		expect(sent.headers.get(MISTRAL_AFFINITY_HEADER)).toBe(
-			expectedAffinity as string,
-		);
+			// Non-vacuity guard: the derivation must actually produce an id, or
+			// `headers.get(...) === null` would compare equal to a null expected
+			// value and assert nothing.
+			expect(expectedAffinity).toMatch(/^ccflare-mistral-[0-9a-f]{32}$/);
+			expect(sent.headers.get(MISTRAL_AFFINITY_HEADER)).toBe(
+				expectedAffinity as string,
+			);
 
-		// The markers were in the incoming body and are gone from the wire.
-		expect(findCacheControl(sent.bodyJson)).toEqual([]);
-		expect(sent.bodyText).not.toContain("cache_control");
-		// ...while the actual prompt content survived conversion.
-		expect(JSON.stringify(sent.bodyJson)).toContain(USER_TEXT_MARKER);
-	});
+			// The markers were in the incoming body and are gone from the wire.
+			expect(findCacheControl(sent.bodyJson)).toEqual([]);
+			expect(sent.bodyText).not.toContain("cache_control");
+			// ...while the actual prompt content survived conversion.
+			expect(JSON.stringify(sent.bodyJson)).toContain(USER_TEXT_MARKER);
+		},
+	);
 
 	it("control: a non-Mistral endpoint keeps cache_control and gets no x-affinity", async () => {
 		// Proves the two Mistral assertions above are not vacuous: with the same

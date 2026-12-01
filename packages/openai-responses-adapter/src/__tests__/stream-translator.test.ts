@@ -399,7 +399,7 @@ describe("translateAnthropicStreamToResponses", () => {
 		);
 		expect(addedEvent).toBeDefined();
 		const addedItem = (addedEvent?.data as Record<string, unknown>)
-			.item as Record<string, unknown>;
+			?.item as Record<string, unknown>;
 		expect(addedItem.type).toBe("function_call");
 		expect(addedItem.call_id).toBe("call_1");
 		expect(addedItem.name).toBe("read_file");
@@ -416,7 +416,7 @@ describe("translateAnthropicStreamToResponses", () => {
 		);
 		expect(doneEvent).toBeDefined();
 		const doneItem = (doneEvent?.data as Record<string, unknown>)
-			.item as Record<string, unknown>;
+			?.item as Record<string, unknown>;
 		expect(doneItem.type).toBe("function_call");
 		expect(doneItem.status).toBe("completed");
 		expect(doneItem.arguments).toBe('{"path":"/tmp/x"}');
@@ -547,7 +547,7 @@ describe("translateAnthropicStreamToResponses", () => {
 		expect(doneEvent).toBeDefined();
 
 		const resp = (doneEvent?.data as Record<string, unknown>)
-			.response as Record<string, unknown>;
+			?.response as Record<string, unknown>;
 		const usage = resp.usage as Record<string, number>;
 		expect(usage.input_tokens).toBe(42);
 		expect(usage.output_tokens).toBe(17);
@@ -686,11 +686,11 @@ describe("translateAnthropicStreamToResponses", () => {
 		// (emitDone()'s default) if that frame never reached processEvent().
 		const doneEvent = got.find((e) => e.event === "response.completed");
 		const usage = (
-			(doneEvent?.data as Record<string, unknown>).response as Record<
+			(doneEvent?.data as Record<string, unknown>)?.response as Record<
 				string,
 				unknown
 			>
-		).usage as Record<string, number>;
+		)?.usage as Record<string, number>;
 		expect(usage.output_tokens).toBe(7);
 	});
 });

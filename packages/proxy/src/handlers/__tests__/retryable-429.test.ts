@@ -121,19 +121,17 @@ describe("isRetryable429", () => {
 	// These now fail the metadata scan before the status is ever inspected — the
 	// header name alone is disqualifying. The expectation is unchanged; what
 	// guards it moved, and ACCOUNT_WIDE_UNIFIED_STATUSES is defence in depth.
-	it.each([
-		"blocked",
-		"queueing_hard",
-		"payment_required",
-		"rejected",
-	])("rejects hard unified status %s", (status) => {
-		expect(
-			isRetryable429(
-				burst429({ "anthropic-ratelimit-unified-status": status }),
-				true,
-			),
-		).toBe(false);
-	});
+	it.each(["blocked", "queueing_hard", "payment_required", "rejected"])(
+		"rejects hard unified status %s",
+		(status) => {
+			expect(
+				isRetryable429(
+					burst429({ "anthropic-ratelimit-unified-status": status }),
+					true,
+				),
+			).toBe(false);
+		},
+	);
 
 	// Deliberately flipped when the predicate became fail-closed. It previously
 	// asserted `true` here, on the reasoning that a `rate_limited` status with no

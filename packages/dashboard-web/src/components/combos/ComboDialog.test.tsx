@@ -147,9 +147,11 @@ describe("ComboDialog edit mode", () => {
 				const input = render().find(
 					(node) => node.type === Input && node.props.id === "combo-edit-name",
 				);
-				(input?.props.onChange as (e: { target: { value: string } }) => void)({
-					target: { value },
-				});
+				(input?.props.onChange as (e: { target: { value: string } }) => void)?.(
+					{
+						target: { value },
+					},
+				);
 			};
 
 			rename("Renamed");
@@ -189,9 +191,11 @@ describe("ComboDialog edit mode", () => {
 				const input = render().find(
 					(node) => node.type === Input && node.props.id === "combo-edit-name",
 				);
-				(input?.props.onChange as (e: { target: { value: string } }) => void)({
-					target: { value },
-				});
+				(input?.props.onChange as (e: { target: { value: string } }) => void)?.(
+					{
+						target: { value },
+					},
+				);
 			};
 			change("My edit");
 			data.combo = { ...combo, name: "Renamed" };
@@ -214,9 +218,11 @@ describe("ComboDialog edit mode", () => {
 					(node) =>
 						node.type === Input && node.props.id === "combo-edit-description",
 				);
-				(input?.props.onChange as (e: { target: { value: string } }) => void)({
-					target: { value: "   " },
-				});
+				(input?.props.onChange as (e: { target: { value: string } }) => void)?.(
+					{
+						target: { value: "   " },
+					},
+				);
 			};
 			clear();
 			const save = render().find(
@@ -224,7 +230,7 @@ describe("ComboDialog edit mode", () => {
 					node.type === Button && node.props.children === "Save Changes",
 			);
 			expect(save?.props.disabled).toBe(false);
-			(save?.props.onClick as () => void)();
+			(save?.props.onClick as () => void)?.();
 			// useCreateCombo is registered first, useUpdateCombo second.
 			const update =
 				mutations.find((m) => (m.vars as { id?: string })?.id === combo.id) ??

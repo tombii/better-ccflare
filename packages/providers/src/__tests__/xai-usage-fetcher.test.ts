@@ -115,16 +115,18 @@ describe("xAI Grok usage fetcher", () => {
 			async (input: RequestInfo | URL, init?: RequestInit) => {
 				expect(String(input)).toBe(XAI_GROK_CREDITS_ENDPOINT);
 				expect(init?.method).toBe("POST");
-				expect((init?.headers as Record<string, string>).Authorization).toBe(
+				expect((init?.headers as Record<string, string>)?.Authorization).toBe(
 					"Bearer access-token",
 				);
-				expect((init?.headers as Record<string, string>)["Content-Type"]).toBe(
-					"application/grpc-web+proto",
-				);
-				expect((init?.headers as Record<string, string>)["x-grpc-web"]).toBe(
+				expect(
+					(init?.headers as Record<string, string>)?.["Content-Type"],
+				).toBe("application/grpc-web+proto");
+				expect((init?.headers as Record<string, string>)?.["x-grpc-web"]).toBe(
 					"1",
 				);
-				expect([...(init?.body as Uint8Array)]).toEqual([0, 0, 0, 0, 0]);
+				expect([...((init?.body as Uint8Array) ?? [])]).toEqual([
+					0, 0, 0, 0, 0,
+				]);
 				return new Response(responseBody, { status: 200 });
 			},
 		);

@@ -140,41 +140,41 @@ describe("API key CLI options", () => {
 		}
 	});
 
-	it.each([
-		"model_mappings",
-		"model_fallbacks",
-	])("accepts exact account %s aliases as model scopes without fetching", async (field) => {
-		const fetch = spyOn(globalThis, "fetch").mockRejectedValue(
-			new Error("CLI model validation must stay offline"),
-		);
-		const db = {
-			getAllAccounts: async () => [
-				{
-					id: "configured-account",
-					provider: "openai-compatible",
-					[field]: JSON.stringify({ "team-model": "gpt-native" }),
-				},
-			],
-			listCombos: async () => [],
-		} as unknown as DatabaseOperations;
-		try {
-			for (const scope of ["team-model", "TEAM-MODEL", "gpt-native"]) {
-				await validateApiKeyOptions(db, {
-					limits: [parseApiKeyLimit(`window=day,usd=5,model=${scope}`)],
-				});
-			}
-			for (const scope of ["team", "team-model-typo"]) {
-				await expect(
-					validateApiKeyOptions(db, {
+	it.each(["model_mappings", "model_fallbacks"])(
+		"accepts exact account %s aliases as model scopes without fetching",
+		async (field) => {
+			const fetch = spyOn(globalThis, "fetch").mockRejectedValue(
+				new Error("CLI model validation must stay offline"),
+			);
+			const db = {
+				getAllAccounts: async () => [
+					{
+						id: "configured-account",
+						provider: "openai-compatible",
+						[field]: JSON.stringify({ "team-model": "gpt-native" }),
+					},
+				],
+				listCombos: async () => [],
+			} as unknown as DatabaseOperations;
+			try {
+				for (const scope of ["team-model", "TEAM-MODEL", "gpt-native"]) {
+					await validateApiKeyOptions(db, {
 						limits: [parseApiKeyLimit(`window=day,usd=5,model=${scope}`)],
-					}),
-				).rejects.toThrow("Unknown model scope");
+					});
+				}
+				for (const scope of ["team", "team-model-typo"]) {
+					await expect(
+						validateApiKeyOptions(db, {
+							limits: [parseApiKeyLimit(`window=day,usd=5,model=${scope}`)],
+						}),
+					).rejects.toThrow("Unknown model scope");
+				}
+				expect(fetch).not.toHaveBeenCalled();
+			} finally {
+				fetch.mockRestore();
 			}
-			expect(fetch).not.toHaveBeenCalled();
-		} finally {
-			fetch.mockRestore();
-		}
-	});
+		},
+	);
 
 	it("accepts native provider defaults, bundled models and global overrides without fetching", async () => {
 		const previous = getProviderModelDefaultOverrides();
@@ -259,50 +259,49 @@ describe("API key CLI options", () => {
 		expect(writes[2]).toEqual(["key", null]);
 	});
 
-	it.each([
-		"restrictions",
-		"limits",
-		"routing",
-	])("removes a newly generated key when applying %s fails", async (failure) => {
-		let saved: { id: string } | undefined;
-		let createdId: string | undefined;
-		const deleted: string[] = [];
-		const db = {
-			apiKeyNameExists: async () => false,
-			countActiveApiKeys: async () => 1,
-			createApiKey: async (key: { id: string }) => {
-				saved = key;
-				createdId = key.id;
-			},
-			getApiKey: async () => saved,
-			getCombo: async () => ({ id: "combo" }),
-			updateApiKeyRestrictions: async () => failure !== "restrictions",
-			replaceApiKeyLimits: async () => failure !== "limits",
-			updateApiKeyRouting: async () => {
-				if (failure === "routing") throw new Error("routing write failed");
-				return true;
-			},
-			deleteApiKey: async (id: string) => {
-				deleted.push(id);
-				saved = undefined;
-				return true;
-			},
-		} as unknown as DatabaseOperations;
-		await expect(
-			generateConfiguredApiKey(db, "new key", "api-only", {
-				restrictions: { allowedModels: ["opus"] },
-				limits: [parseApiKeyLimit("window=day,usd=5")],
-				familyComboOverrides: { opus: "combo" },
-			}),
-		).rejects.toThrow(
-			failure === "routing"
-				? "routing write failed"
-				: `Failed to update API key ${failure}`,
-		);
-		expect(createdId).toBeDefined();
-		expect(deleted).toEqual([createdId]);
-		expect(saved).toBeUndefined();
-	});
+	it.each(["restrictions", "limits", "routing"])(
+		"removes a newly generated key when applying %s fails",
+		async (failure) => {
+			let saved: { id: string } | undefined;
+			let createdId: string | undefined;
+			const deleted: string[] = [];
+			const db = {
+				apiKeyNameExists: async () => false,
+				countActiveApiKeys: async () => 1,
+				createApiKey: async (key: { id: string }) => {
+					saved = key;
+					createdId = key.id;
+				},
+				getApiKey: async () => saved,
+				getCombo: async () => ({ id: "combo" }),
+				updateApiKeyRestrictions: async () => failure !== "restrictions",
+				replaceApiKeyLimits: async () => failure !== "limits",
+				updateApiKeyRouting: async () => {
+					if (failure === "routing") throw new Error("routing write failed");
+					return true;
+				},
+				deleteApiKey: async (id: string) => {
+					deleted.push(id);
+					saved = undefined;
+					return true;
+				},
+			} as unknown as DatabaseOperations;
+			await expect(
+				generateConfiguredApiKey(db, "new key", "api-only", {
+					restrictions: { allowedModels: ["opus"] },
+					limits: [parseApiKeyLimit("window=day,usd=5")],
+					familyComboOverrides: { opus: "combo" },
+				}),
+			).rejects.toThrow(
+				failure === "routing"
+					? "routing write failed"
+					: `Failed to update API key ${failure}`,
+			);
+			expect(createdId).toBeDefined();
+			expect(deleted).toEqual([createdId]);
+			expect(saved).toBeUndefined();
+		},
+	);
 
 	it("validates options before generating a key", async () => {
 		const create = spyOn({ create: async () => {} }, "create");
@@ -356,74 +355,76 @@ describe("API key CLI options", () => {
 		expect(result.apiKey.slice(-8)).toBe(result.prefixLast8);
 	});
 
-	it.each([
-		"limits",
-		"routing",
-	])("leaves no key or limits after a SQLite %s write fails", async (failure) => {
-		const previousUrl = process.env.DATABASE_URL;
-		delete process.env.DATABASE_URL;
-		const db = new DatabaseOperations(":memory:", undefined, { attempts: 1 });
-		const log = spyOn(console, "log").mockImplementation(() => {});
-		try {
-			const sqlite = db.getAdapter().getSQLiteDb();
-			sqlite.run(
-				"INSERT INTO combos (id,name,created_at,updated_at) VALUES ('combo','combo',1,1)",
-			);
-			sqlite.run(
-				failure === "limits"
-					? "CREATE TRIGGER fail_config BEFORE INSERT ON api_key_limits BEGIN SELECT RAISE(ABORT, 'limit write failed'); END"
-					: "CREATE TRIGGER fail_config BEFORE UPDATE OF family_combo_overrides ON api_keys BEGIN SELECT RAISE(ABORT, 'routing write failed'); END",
-			);
-			await expect(
-				generateConfiguredApiKey(db, "new key", "admin", {
-					restrictions: { allowedModels: ["opus"] },
-					limits: [parseApiKeyLimit("window=day,usd=5")],
-					familyComboOverrides: { opus: "combo" },
-				}),
-			).rejects.toThrow(
-				`${failure === "limits" ? "limit" : "routing"} write failed`,
-			);
-			expect(sqlite.query("SELECT COUNT(*) AS n FROM api_keys").get()).toEqual({
-				n: 0,
-			});
-			expect(
-				sqlite.query("SELECT COUNT(*) AS n FROM api_key_limits").get(),
-			).toEqual({ n: 0 });
-			expect(log).not.toHaveBeenCalled();
-		} finally {
-			log.mockRestore();
-			await db.close();
-			if (previousUrl === undefined) delete process.env.DATABASE_URL;
-			else process.env.DATABASE_URL = previousUrl;
-		}
-	});
+	it.each(["limits", "routing"])(
+		"leaves no key or limits after a SQLite %s write fails",
+		async (failure) => {
+			const previousUrl = process.env.DATABASE_URL;
+			delete process.env.DATABASE_URL;
+			const db = new DatabaseOperations(":memory:", undefined, { attempts: 1 });
+			const log = spyOn(console, "log").mockImplementation(() => {});
+			try {
+				const sqlite = db.getAdapter().getSQLiteDb();
+				sqlite.run(
+					"INSERT INTO combos (id,name,created_at,updated_at) VALUES ('combo','combo',1,1)",
+				);
+				sqlite.run(
+					failure === "limits"
+						? "CREATE TRIGGER fail_config BEFORE INSERT ON api_key_limits BEGIN SELECT RAISE(ABORT, 'limit write failed'); END"
+						: "CREATE TRIGGER fail_config BEFORE UPDATE OF family_combo_overrides ON api_keys BEGIN SELECT RAISE(ABORT, 'routing write failed'); END",
+				);
+				await expect(
+					generateConfiguredApiKey(db, "new key", "admin", {
+						restrictions: { allowedModels: ["opus"] },
+						limits: [parseApiKeyLimit("window=day,usd=5")],
+						familyComboOverrides: { opus: "combo" },
+					}),
+				).rejects.toThrow(
+					`${failure === "limits" ? "limit" : "routing"} write failed`,
+				);
+				expect(
+					sqlite.query("SELECT COUNT(*) AS n FROM api_keys").get(),
+				).toEqual({
+					n: 0,
+				});
+				expect(
+					sqlite.query("SELECT COUNT(*) AS n FROM api_key_limits").get(),
+				).toEqual({ n: 0 });
+				expect(log).not.toHaveBeenCalled();
+			} finally {
+				log.mockRestore();
+				await db.close();
+				if (previousUrl === undefined) delete process.env.DATABASE_URL;
+				else process.env.DATABASE_URL = previousUrl;
+			}
+		},
+	);
 
-	it.each([
-		false,
-		"delete failed",
-	])("reports the configuration error when cleanup returns %s", async (cleanup) => {
-		const failure = new Error("configuration failed");
-		const db = {
-			apiKeyNameExists: async () => false,
-			createApiKey: async () => {},
-			getApiKey: async () => {
-				throw failure;
-			},
-			deleteApiKey: async () => {
-				if (cleanup) throw new Error(cleanup);
-				return false;
-			},
-		} as unknown as DatabaseOperations;
-		const error = await generateConfiguredApiKey(
-			db,
-			"new key",
-			"admin",
-			{},
-		).catch((error: unknown) => error);
-		expect(error).toBeInstanceOf(Error);
-		expect((error as Error).message).toContain(
-			"configuration failed; failed to remove newly created API key '",
-		);
-		expect((error as Error).cause).toBe(failure);
-	});
+	it.each([false, "delete failed"])(
+		"reports the configuration error when cleanup returns %s",
+		async (cleanup) => {
+			const failure = new Error("configuration failed");
+			const db = {
+				apiKeyNameExists: async () => false,
+				createApiKey: async () => {},
+				getApiKey: async () => {
+					throw failure;
+				},
+				deleteApiKey: async () => {
+					if (cleanup) throw new Error(cleanup);
+					return false;
+				},
+			} as unknown as DatabaseOperations;
+			const error = await generateConfiguredApiKey(
+				db,
+				"new key",
+				"admin",
+				{},
+			).catch((error: unknown) => error);
+			expect(error).toBeInstanceOf(Error);
+			expect((error as Error).message).toContain(
+				"configuration failed; failed to remove newly created API key '",
+			);
+			expect((error as Error).cause).toBe(failure);
+		},
+	);
 });

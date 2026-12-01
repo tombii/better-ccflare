@@ -136,116 +136,122 @@ describe("Claude to Codex replay cache stability", () => {
 		[false, true],
 		[true, false],
 		[false, false],
-	])("diagnostics preserve raw terminal usage with content-type=%s streaming=%s", async (contentTypePresent, streaming) => {
-		const events: Record<string, unknown>[] = [];
-		const listener = (event: {
-			msg: string;
-			data?: Record<string, unknown>;
-		}) => {
-			if (event.msg === "Codex outgoing cache diagnostics" && event.data)
-				events.push(event.data);
-		};
-		const saved = process.env[CODEX_CACHE_DIAGNOSTICS_ENV];
-		logBus.on("log", listener);
-		const provider = new CodexProvider();
-		try {
-			for (const enabled of [false, true, true]) {
-				if (enabled) process.env[CODEX_CACHE_DIAGNOSTICS_ENV] = "1";
-				else delete process.env[CODEX_CACHE_DIAGNOSTICS_ENV];
-				const requestId = `synthetic-request-${events.length}-${enabled}`;
-				const original = new Request("https://example.com/v1/messages", {
-					method: "POST",
-					headers: {
-						"content-type": "application/json",
-						"x-better-ccflare-request-id": requestId,
-					},
-					body: JSON.stringify({
-						model: "gpt-6-astra",
-						stream: streaming,
-						metadata: {
-							user_id: JSON.stringify({
-								session_id: "11111111-1111-4111-8111-111111111111",
-							}),
+	])(
+		"diagnostics preserve raw terminal usage with content-type=%s streaming=%s",
+		async (contentTypePresent, streaming) => {
+			const events: Record<string, unknown>[] = [];
+			const listener = (event: {
+				msg: string;
+				data?: Record<string, unknown>;
+			}) => {
+				if (event.msg === "Codex outgoing cache diagnostics" && event.data)
+					events.push(event.data);
+			};
+			const saved = process.env[CODEX_CACHE_DIAGNOSTICS_ENV];
+			logBus.on("log", listener);
+			const provider = new CodexProvider();
+			try {
+				for (const enabled of [false, true, true]) {
+					if (enabled) process.env[CODEX_CACHE_DIAGNOSTICS_ENV] = "1";
+					else delete process.env[CODEX_CACHE_DIAGNOSTICS_ENV];
+					const requestId = `synthetic-request-${events.length}-${enabled}`;
+					const original = new Request("https://example.com/v1/messages", {
+						method: "POST",
+						headers: {
+							"content-type": "application/json",
+							"x-better-ccflare-request-id": requestId,
 						},
-						messages: [{ role: "user", content: "synthetic private prompt" }],
-					}),
-				});
-				const sourceBody = await original.clone().arrayBuffer();
-				const account = {
-					id: "synthetic-account",
-					provider: "codex",
-					custom_endpoint: null,
-				} as Account;
-				const wire = await provider.transformRequestBody(original, account);
-				const observer = await provider.observeUpstream(wire, {
-					requestId,
-					account,
-					sourceBody,
-					sourceHeaders: original.headers,
-					nativeResponses: false,
-					signal: original.signal,
-				});
-				const event = {
-					type: "response.completed",
-					response: {
-						id: "synthetic-upstream-response",
-						status: "completed",
-						model: "gpt-6-astra",
-						output: [],
-						prompt_cache_diagnostics: { type: "cache_hit" },
-						usage: {
-							input_tokens: 1000,
-							output_tokens: 10,
-							input_tokens_details: {
-								cached_tokens: 900,
-								cache_write_tokens: 100,
+						body: JSON.stringify({
+							model: "gpt-6-astra",
+							stream: streaming,
+							metadata: {
+								user_id: JSON.stringify({
+									session_id: "11111111-1111-4111-8111-111111111111",
+								}),
+							},
+							messages: [{ role: "user", content: "synthetic private prompt" }],
+						}),
+					});
+					const sourceBody = await original.clone().arrayBuffer();
+					const account = {
+						id: "synthetic-account",
+						provider: "codex",
+						custom_endpoint: null,
+					} as Account;
+					const wire = await provider.transformRequestBody(original, account);
+					const observer = await provider.observeUpstream(wire, {
+						requestId,
+						account,
+						sourceBody,
+						sourceHeaders: original.headers,
+						nativeResponses: false,
+						signal: original.signal,
+					});
+					const event = {
+						type: "response.completed",
+						response: {
+							id: "synthetic-upstream-response",
+							status: "completed",
+							model: "gpt-6-astra",
+							output: [],
+							prompt_cache_diagnostics: { type: "cache_hit" },
+							usage: {
+								input_tokens: 1000,
+								output_tokens: 10,
+								input_tokens_details: {
+									cached_tokens: 900,
+									cache_write_tokens: 100,
+								},
 							},
 						},
-					},
-				};
-				const upstream = new Response(
-					`event: response.completed\ndata: ${JSON.stringify(event)}\n\n`,
-					{
-						headers: {
-							...(contentTypePresent
-								? { "content-type": "text/event-stream" }
-								: {}),
-							"x-better-ccflare-request-id": requestId,
-							"x-better-ccflare-request-stream": String(streaming),
+					};
+					const upstream = new Response(
+						`event: response.completed\ndata: ${JSON.stringify(event)}\n\n`,
+						{
+							headers: {
+								...(contentTypePresent
+									? { "content-type": "text/event-stream" }
+									: {}),
+								"x-better-ccflare-request-id": requestId,
+								"x-better-ccflare-request-stream": String(streaming),
+							},
 						},
-					},
-				);
-				const response = await provider.processResponse(
-					observer?.response(upstream) ?? upstream,
-					null,
-				);
-				expect(response.headers.get("x-better-ccflare-request-id")).toBeNull();
-				const translated = await response.text();
-				expect(translated).toContain('"cache_read_input_tokens":900');
-				if (!enabled) expect(events).toHaveLength(0);
+					);
+					const response = await provider.processResponse(
+						observer?.response(upstream) ?? upstream,
+						null,
+					);
+					expect(
+						response.headers.get("x-better-ccflare-request-id"),
+					).toBeNull();
+					const translated = await response.text();
+					expect(translated).toContain('"cache_read_input_tokens":900');
+					if (!enabled) expect(events).toHaveLength(0);
+				}
+			} finally {
+				if (saved === undefined)
+					delete process.env[CODEX_CACHE_DIAGNOSTICS_ENV];
+				else process.env[CODEX_CACHE_DIAGNOSTICS_ENV] = saved;
+				logBus.off("log", listener);
 			}
-		} finally {
-			if (saved === undefined) delete process.env[CODEX_CACHE_DIAGNOSTICS_ENV];
-			else process.env[CODEX_CACHE_DIAGNOSTICS_ENV] = saved;
-			logBus.off("log", listener);
-		}
-		expect(events).toHaveLength(2);
-		expect(events[0]).toMatchObject({
-			input_tokens: 1000,
-			cached_tokens: 900,
-			cache_write_tokens: 100,
-			upstream_cache_diagnostic_type: "cache_hit",
-			cache_counters_known: true,
-			prior_candidates: 0,
-		});
-		expect(events[1]).toMatchObject({
-			prior_input_prefix_preserved: true,
-			instructions_changed: false,
-			tools_changed: false,
-			cache_key_changed: false,
-		});
-		expect(JSON.stringify(events)).not.toContain("synthetic private prompt");
-	});
+			expect(events).toHaveLength(2);
+			expect(events[0]).toMatchObject({
+				input_tokens: 1000,
+				cached_tokens: 900,
+				cache_write_tokens: 100,
+				upstream_cache_diagnostic_type: "cache_hit",
+				cache_counters_known: true,
+				prior_candidates: 0,
+			});
+			expect(events[1]).toMatchObject({
+				prior_input_prefix_preserved: true,
+				instructions_changed: false,
+				tools_changed: false,
+				cache_key_changed: false,
+			});
+			expect(JSON.stringify(events)).not.toContain("synthetic private prompt");
+		},
+	);
 	test("legacy explicit cache affinity survives without admitting native execution controls", async () => {
 		const provider = new CodexProvider();
 		for (const key of [

@@ -471,7 +471,7 @@ interface AnthropicRequest {
 function toCodexInputImageItem(block: unknown): CodexInputImageItem | null {
 	if (!block || typeof block !== "object") return null;
 	const part = toOpenAIImagePart(block as AnthropicImageContent);
-	if (!part || part.type !== "image_url") return null;
+	if (part?.type !== "image_url") return null;
 	const url = part.image_url?.url;
 	if (typeof url !== "string" || url.length === 0) return null;
 	return { type: "input_image", image_url: url };
@@ -1671,11 +1671,7 @@ export class CodexProvider extends BaseProvider {
 			) {
 				for (const rawBlock of item.content) {
 					const block = rawBlock as Record<string, unknown>;
-					if (
-						!block ||
-						block.type !== "output_text" ||
-						typeof block.text !== "string"
-					)
+					if (block?.type !== "output_text" || typeof block.text !== "string")
 						return null;
 					content.push({ type: "text", text: block.text });
 				}

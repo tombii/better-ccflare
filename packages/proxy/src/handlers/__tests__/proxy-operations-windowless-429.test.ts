@@ -326,33 +326,34 @@ describe("proxyWithAccount — windowless 429 cooldown", () => {
 		expect(getModelCooldownUntil("second", "claude-sonnet-4-5")).toBeNull();
 	});
 
-	it.each([
-		false,
-		true,
-	])("tries a single cooled account selected as fallback (cooldown added after selection: %s)", async (afterSelection) => {
-		const account = makeAccount();
-		const meta = makeRequestMeta();
-		const ctx = makeCtx();
-		ctx.strategy = { select: () => [account] } as never;
-		ctx.dbOps.getAllAccounts = async () => [account];
-		ctx.dbOps.getActiveComboForFamily = async () => null;
-		const body = makeRequestBody();
-		if (!afterSelection)
-			markModelCooling(account.id, "claude-sonnet-4-5", Date.now() + 60_000);
-		const selected = await selectAccountsForRequest(
-			meta,
-			ctx,
-			"claude-sonnet-4-5",
-		);
-		if (afterSelection)
-			markModelCooling(account.id, "claude-sonnet-4-5", Date.now() + 60_000);
-		globalThis.fetch = mock(async () => ok200());
-		expect(selected).toHaveLength(1);
-		expect(
-			(await runProxy(selected[0], ctx, makeRequest(body), body, meta))?.status,
-		).toBe(200);
-		expect(globalThis.fetch).toHaveBeenCalledTimes(1);
-	});
+	it.each([false, true])(
+		"tries a single cooled account selected as fallback (cooldown added after selection: %s)",
+		async (afterSelection) => {
+			const account = makeAccount();
+			const meta = makeRequestMeta();
+			const ctx = makeCtx();
+			ctx.strategy = { select: () => [account] } as never;
+			ctx.dbOps.getAllAccounts = async () => [account];
+			ctx.dbOps.getActiveComboForFamily = async () => null;
+			const body = makeRequestBody();
+			if (!afterSelection)
+				markModelCooling(account.id, "claude-sonnet-4-5", Date.now() + 60_000);
+			const selected = await selectAccountsForRequest(
+				meta,
+				ctx,
+				"claude-sonnet-4-5",
+			);
+			if (afterSelection)
+				markModelCooling(account.id, "claude-sonnet-4-5", Date.now() + 60_000);
+			globalThis.fetch = mock(async () => ok200());
+			expect(selected).toHaveLength(1);
+			expect(
+				(await runProxy(selected[0], ctx, makeRequest(body), body, meta))
+					?.status,
+			).toBe(200);
+			expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+		},
+	);
 
 	it("cools only the upstream model and leaves every account quota field untouched", async () => {
 		globalThis.fetch = mock(async () => burst429());
@@ -598,26 +599,24 @@ describe("proxyWithAccount — windowless 429 cooldown", () => {
 
 	// Hard blocks and billing problems all carry rate-limit metadata, so they are
 	// declined by the predicate and keep the unchanged bench-and-failover path.
-	it.each([
-		"blocked",
-		"payment_required",
-		"queueing_hard",
-		"rejected",
-	])("still benches unified status %s", async (status) => {
-		let calls = 0;
-		globalThis.fetch = mock(async () => {
-			calls++;
-			return burst429({ "anthropic-ratelimit-unified-status": status });
-		});
+	it.each(["blocked", "payment_required", "queueing_hard", "rejected"])(
+		"still benches unified status %s",
+		async (status) => {
+			let calls = 0;
+			globalThis.fetch = mock(async () => {
+				calls++;
+				return burst429({ "anthropic-ratelimit-unified-status": status });
+			});
 
-		const ctx = makeCtx();
-		const body = makeRequestBody();
-		await runProxy(makeAccount(), ctx, makeRequest(body), body);
+			const ctx = makeCtx();
+			const body = makeRequestBody();
+			await runProxy(makeAccount(), ctx, makeRequest(body), body);
 
-		expect(calls).toBe(1);
-		expect(marks(ctx)).toBe(1);
-		expect(saveReasons(ctx)).not.toContain("windowless_429");
-	});
+			expect(calls).toBe(1);
+			expect(marks(ctx)).toBe(1);
+			expect(saveReasons(ctx)).not.toContain("windowless_429");
+		},
+	);
 
 	// out_of_credits (issue #261) is the model-scoped sibling of this fix and is
 	// handled earlier in the path. It must keep its own audit reason.

@@ -79,19 +79,18 @@ describe("round 3 spend admission regressions", () => {
 		expect(fresh.snapshot.exceeded).toBe(false);
 		expect(fresh.snapshot.reservedUsd).toBeCloseTo(0.1);
 	});
-	it.each([
-		[],
-		[row({ enforce: "warn" })],
-		[row()],
-	])("serves stale limit definitions after refresh errors (%j)", async (limits) => {
-		const clock = spyOn(Date, "now").mockReturnValue(NOW);
-		const query = mock(async () => limits);
-		const counter = make({ getApiKeyLimits: query });
-		expect(await counter.getLimitsForKey("k")).toEqual(limits);
-		clock.mockReturnValue(NOW + SPEND_RESYNC_TTL_MS + 1);
-		query.mockRejectedValueOnce(new Error("DB timeout"));
-		expect(await counter.getLimitsForKey("k")).toEqual(limits);
-	});
+	it.each([[], [row({ enforce: "warn" })], [row()]])(
+		"serves stale limit definitions after refresh errors (%j)",
+		async (limits) => {
+			const clock = spyOn(Date, "now").mockReturnValue(NOW);
+			const query = mock(async () => limits);
+			const counter = make({ getApiKeyLimits: query });
+			expect(await counter.getLimitsForKey("k")).toEqual(limits);
+			clock.mockReturnValue(NOW + SPEND_RESYNC_TTL_MS + 1);
+			query.mockRejectedValueOnce(new Error("DB timeout"));
+			expect(await counter.getLimitsForKey("k")).toEqual(limits);
+		},
+	);
 	it("admits a large estimate below the actual budget and reports reservations separately", async () => {
 		const counter = make();
 		const [check] = await counter.checkAndReserve(

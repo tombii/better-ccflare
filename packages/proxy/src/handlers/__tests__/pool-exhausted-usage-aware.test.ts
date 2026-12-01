@@ -100,35 +100,36 @@ describe("createPoolExhaustedResponse — usage-aware", () => {
 		expect(body.error.next_available_at).toBe(new Date(until).toISOString());
 	});
 
-	it.each([
-		20_000, 600_000,
-	])("waits for both account and model cooldowns on the same route (%s)", async (accountWait) => {
-		const now = Date.now();
-		const account = makeAccount({ rate_limited_until: now + accountWait });
-		markModelCooling(account.id, "model-a", now + 60_000);
-		const response = createPoolExhaustedResponse(
-			[account],
-			undefined,
-			"pool_exhausted",
-			"model-a",
-		);
-		const expectedWait = Math.max(accountWait, 60_000);
-		expect(Number(response.headers.get("Retry-After"))).toBe(
-			Math.ceil(expectedWait / 1000),
-		);
-		const body = (await response.json()) as {
-			error: {
-				accounts: Array<{ available_at: string }>;
-				next_available_at: string;
+	it.each([20_000, 600_000])(
+		"waits for both account and model cooldowns on the same route (%s)",
+		async (accountWait) => {
+			const now = Date.now();
+			const account = makeAccount({ rate_limited_until: now + accountWait });
+			markModelCooling(account.id, "model-a", now + 60_000);
+			const response = createPoolExhaustedResponse(
+				[account],
+				undefined,
+				"pool_exhausted",
+				"model-a",
+			);
+			const expectedWait = Math.max(accountWait, 60_000);
+			expect(Number(response.headers.get("Retry-After"))).toBe(
+				Math.ceil(expectedWait / 1000),
+			);
+			const body = (await response.json()) as {
+				error: {
+					accounts: Array<{ available_at: string }>;
+					next_available_at: string;
+				};
 			};
-		};
-		expect(body.error.accounts[0]?.available_at).toBe(
-			new Date(now + expectedWait).toISOString(),
-		);
-		expect(body.error.next_available_at).toBe(
-			new Date(now + expectedWait).toISOString(),
-		);
-	});
+			expect(body.error.accounts[0]?.available_at).toBe(
+				new Date(now + expectedWait).toISOString(),
+			);
+			expect(body.error.next_available_at).toBe(
+				new Date(now + expectedWait).toISOString(),
+			);
+		},
+	);
 
 	it("does not let a short model cooldown undercut an exhausted usage window", async () => {
 		const account = makeAccount();

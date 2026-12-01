@@ -216,38 +216,42 @@ describe("proxyWithAccount — combo 429 cools (account, model), not the account
 		resetRateLimitProbeGatesForTests();
 	});
 
-	it.each([
-		false,
-		true,
-	])("keys a stripped-body model on the mapped requested model, never the empty model (windowless: %s)", async (windowless) => {
-		globalThis.fetch = mock(async () => {
-			const response = plain429();
-			if (windowless) response.headers.set("x-should-retry", "true");
-			return response;
-		});
-		const account = makeAccount({
-			provider: windowless ? "claude-oauth" : STUB_PROVIDER,
-			model_mappings: JSON.stringify({ haiku: "vertex-haiku" }),
-		});
-		const meta = makeRequestMeta({ comboName: "vertex-combo" });
-		setComboSlotInfo(meta, {
-			comboName: "vertex-combo",
-			slots: [
-				{ accountId: account.id, modelOverride: "claude-haiku-alias" },
-				{ accountId: account.id, modelOverride: "different-model" },
-			],
-		});
-		const ctx = makeCtx();
-		ctx.provider.transformRequestBody = async (request) => {
-			const body = (await request.json()) as Record<string, unknown>;
-			delete body.model;
-			return new Request(request, { body: JSON.stringify(body) });
-		};
-		expect(await runProxy(account, ctx, meta, "claude-haiku-alias")).toBeNull();
-		expect(getModelCooldownUntil(account.id, "vertex-haiku")).not.toBeNull();
-		expect(getModelCooldownUntil(account.id, "claude-haiku-alias")).toBeNull();
-		expect(getModelCooldownUntil(account.id, "")).toBeNull();
-	});
+	it.each([false, true])(
+		"keys a stripped-body model on the mapped requested model, never the empty model (windowless: %s)",
+		async (windowless) => {
+			globalThis.fetch = mock(async () => {
+				const response = plain429();
+				if (windowless) response.headers.set("x-should-retry", "true");
+				return response;
+			});
+			const account = makeAccount({
+				provider: windowless ? "claude-oauth" : STUB_PROVIDER,
+				model_mappings: JSON.stringify({ haiku: "vertex-haiku" }),
+			});
+			const meta = makeRequestMeta({ comboName: "vertex-combo" });
+			setComboSlotInfo(meta, {
+				comboName: "vertex-combo",
+				slots: [
+					{ accountId: account.id, modelOverride: "claude-haiku-alias" },
+					{ accountId: account.id, modelOverride: "different-model" },
+				],
+			});
+			const ctx = makeCtx();
+			ctx.provider.transformRequestBody = async (request) => {
+				const body = (await request.json()) as Record<string, unknown>;
+				delete body.model;
+				return new Request(request, { body: JSON.stringify(body) });
+			};
+			expect(
+				await runProxy(account, ctx, meta, "claude-haiku-alias"),
+			).toBeNull();
+			expect(getModelCooldownUntil(account.id, "vertex-haiku")).not.toBeNull();
+			expect(
+				getModelCooldownUntil(account.id, "claude-haiku-alias"),
+			).toBeNull();
+			expect(getModelCooldownUntil(account.id, "")).toBeNull();
+		},
+	);
 
 	it("does not apply an empty-body-model cooldown check and still checks routed spend", async () => {
 		const { setApiKeyRoutedSpendCheck } = await import(

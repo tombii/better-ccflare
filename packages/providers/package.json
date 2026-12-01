@@ -15,11 +15,11 @@
 		"typecheck": "bunx tsc --noEmit"
 	},
 	"dependencies": {
-		"@aws-sdk/client-bedrock": "^3.991.0",
-		"@aws-sdk/client-bedrock-runtime": "^3.1014.0",
-		"@aws-sdk/credential-providers": "^3.1021.0",
+		"@aws-sdk/client-bedrock": "^3.1183.0",
+		"@aws-sdk/client-bedrock-runtime": "^3.1183.0",
+		"@aws-sdk/credential-providers": "^3.1183.0",
 		"@better-ccflare/core": "workspace:*",
 		"@better-ccflare/openai-formats": "workspace:*",
-		"google-auth-library": "^10.6.2"
+		"google-auth-library": "^10.9.1"
 	}
 }

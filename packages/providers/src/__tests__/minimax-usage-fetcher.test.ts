@@ -329,7 +329,7 @@ describe("Minimax usage fetcher", () => {
 			async (input: RequestInfo | URL, init?: RequestInit) => {
 				expect(String(input)).toBe(MINIMAX_TOKEN_PLAN_REMAINS_ENDPOINT);
 				expect(init?.method).toBe("GET");
-				expect((init?.headers as Record<string, string>).Authorization).toBe(
+				expect((init?.headers as Record<string, string>)?.Authorization).toBe(
 					"Bearer test-key",
 				);
 				return new Response(JSON.stringify(body), { status: 200 });

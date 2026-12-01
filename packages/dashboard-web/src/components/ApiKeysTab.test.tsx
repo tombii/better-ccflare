@@ -84,7 +84,7 @@ describe("API key routing editor", () => {
 					(node.props.children as unknown[]).includes("Edit routing"),
 			);
 			expect(routingMenu).toBeDefined();
-			(routingMenu?.props.onClick as () => void)();
+			(routingMenu?.props.onClick as () => void)?.();
 			const opened = render();
 			const editor = opened.find((node) => node.type === ApiKeyRoutingEditor);
 			expect(editor?.props.keyId).toBe(key.id);
@@ -95,7 +95,7 @@ describe("API key routing editor", () => {
 					elements(node).some((child) => child === editor),
 			);
 			expect(dialog?.props.open).toBe(true);
-			(dialog?.props.onOpenChange as (open: boolean) => void)(false);
+			(dialog?.props.onOpenChange as (open: boolean) => void)?.(false);
 			expect(render().some((node) => node.type === ApiKeyRoutingEditor)).toBe(
 				false,
 			);

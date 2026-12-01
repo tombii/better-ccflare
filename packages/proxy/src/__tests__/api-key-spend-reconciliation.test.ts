@@ -388,36 +388,38 @@ describe("spend counter review regressions", () => {
 		expect(query).toHaveBeenCalledTimes(1);
 		expect(counter.cachedLimitCount).toBe(0);
 	});
-	it.each([
-		false,
-		true,
-	])("evicts disabled or deleted keys before scheduled reconciliation (deleted=%s)", async (deleted) => {
-		spyOn(Date, "now").mockReturnValue(NOW);
-		const limits = [row()];
-		const query = mock(async () => ({
-			calendar: [{ window: "hour", totals: [] }],
-			events: [],
-		}));
-		const getKey = mock(
-			async () =>
-				({ id: "k", isActive: true }) as {
-					id: string;
-					isActive: boolean;
-				} | null,
-		);
-		const counter = new ApiKeySpendCounter({
-			getApiKeyLimits: async () => limits,
-			getApiKey: getKey,
-			getApiKeySpendReconciliation: query,
-		} as unknown as DatabaseOperations);
-		counters.push(counter);
-		await counter.getLimitsForKey("k");
-		await counter.getLimitSnapshot("k", row(), "calendar", NOW);
-		getKey.mockResolvedValueOnce(deleted ? null : { id: "k", isActive: false });
-		await counter.reconcileActiveKeys();
-		expect(counter.cachedLimitCount).toBe(0);
-		expect(query).toHaveBeenCalledTimes(1);
-	});
+	it.each([false, true])(
+		"evicts disabled or deleted keys before scheduled reconciliation (deleted=%s)",
+		async (deleted) => {
+			spyOn(Date, "now").mockReturnValue(NOW);
+			const limits = [row()];
+			const query = mock(async () => ({
+				calendar: [{ window: "hour", totals: [] }],
+				events: [],
+			}));
+			const getKey = mock(
+				async () =>
+					({ id: "k", isActive: true }) as {
+						id: string;
+						isActive: boolean;
+					} | null,
+			);
+			const counter = new ApiKeySpendCounter({
+				getApiKeyLimits: async () => limits,
+				getApiKey: getKey,
+				getApiKeySpendReconciliation: query,
+			} as unknown as DatabaseOperations);
+			counters.push(counter);
+			await counter.getLimitsForKey("k");
+			await counter.getLimitSnapshot("k", row(), "calendar", NOW);
+			getKey.mockResolvedValueOnce(
+				deleted ? null : { id: "k", isActive: false },
+			);
+			await counter.reconcileActiveKeys();
+			expect(counter.cachedLimitCount).toBe(0);
+			expect(query).toHaveBeenCalledTimes(1);
+		},
+	);
 	it("expires leaked reservations so idle keys can be evicted", async () => {
 		const clock = spyOn(Date, "now").mockReturnValue(NOW);
 		const { counter } = make();

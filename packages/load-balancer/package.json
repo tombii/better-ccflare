@@ -11,7 +11,7 @@
 	},
 	"dependencies": {
 		"@better-ccflare/core": "workspace:*",
-		"@better-ccflare/database": "workspace:*",
-		"@better-ccflare/logger": "workspace:*"
+		"@better-ccflare/logger": "workspace:*",
+		"@better-ccflare/types": "workspace:*"
 	}
 }

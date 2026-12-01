@@ -17,25 +17,24 @@
 		"typecheck": "bunx tsc --noEmit",
 		"test": "bun test",
 		"test:cli": "bun test apps/cli/__tests__",
-		"build": "echo \"🏗️  Building better-ccflare v$(node -p \"require('./package.json').version\")\" && bun run build:dashboard && bun run build:cli",
+		"build": "echo \"🏗️  Building better-ccflare v$(bun -e 'process.stdout.write(require(\"./package.json\").version)')\" && bun run build:dashboard && bun run build:cli",
 		"build:dashboard": "bun run --cwd packages/dashboard-web build",
 		"build:cli": "bun run --cwd apps/cli build",
 		"build:lander": "bun run --cwd apps/lander build",
 		"format": "bunx biome format --write .",
 		"lint": "bunx --bun biome check --write --unsafe ."
 	},
-	"packageManager": "bun@1.4.4",
+	"packageManager": "bun@1.4.5",
 	"engines": {
-		"bun": ">=1.4.4"
+		"bun": ">=1.4.5"
 	},
 	"overrides": {
-		"bun": "1.4.4"
+		"bun": "1.4.5"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "2.4.10",
-		"@types/bun": "latest",
+		"@biomejs/biome": "2.6.9",
 		"bun-types": "latest",
-		"typescript": "^6.0.2"
+		"typescript": "^6.0.3"
 	},
 	"version": "3.6.17"
 }

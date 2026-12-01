@@ -629,40 +629,41 @@ describe("proxyWithAccount — transient upstream 5xx retry and failover", () =>
 		expect(account.rate_limited_reason).toBeNull();
 	});
 
-	it.each([
-		500, 502, 503, 504,
-	])("benches the account with upstream_5xx_server_error and fails over when the retry budget is exhausted (status %i)", async (status) => {
-		let callCount = 0;
-		globalThis.fetch = mock(async () => {
-			callCount++;
-			return serverErrorResponse(status);
-		});
+	it.each([500, 502, 503, 504])(
+		"benches the account with upstream_5xx_server_error and fails over when the retry budget is exhausted (status %i)",
+		async (status) => {
+			let callCount = 0;
+			globalThis.fetch = mock(async () => {
+				callCount++;
+				return serverErrorResponse(status);
+			});
 
-		const ctx = makeProxyContext();
-		const account = makeAccount();
-		const bodyBuffer = makeRequestBody();
-		const before = Date.now();
-		const { result, forwarded } = await runProxy(
-			makeRequest(bodyBuffer),
-			account,
-			bodyBuffer,
-			ctx,
-		);
+			const ctx = makeProxyContext();
+			const account = makeAccount();
+			const bodyBuffer = makeRequestBody();
+			const before = Date.now();
+			const { result, forwarded } = await runProxy(
+				makeRequest(bodyBuffer),
+				account,
+				bodyBuffer,
+				ctx,
+			);
 
-		expect(forwarded).toBe(false);
-		expect(result).toBeNull();
-		expect(callCount).toBe(2);
-		expect(account.rate_limited_reason).toBe("upstream_5xx_server_error");
-		expect(account.rate_limited_until).not.toBeNull();
-		expect(account.rate_limited_until ?? 0).toBeGreaterThanOrEqual(
-			before + 60_000 - 1_000,
-		);
-		expect(account.rate_limited_until ?? 0).toBeLessThanOrEqual(
-			Date.now() + 60_000,
-		);
-		// The 429 streak is reserved for genuine quota exhaustion.
-		expect(account.consecutive_rate_limits).toBe(0);
-	});
+			expect(forwarded).toBe(false);
+			expect(result).toBeNull();
+			expect(callCount).toBe(2);
+			expect(account.rate_limited_reason).toBe("upstream_5xx_server_error");
+			expect(account.rate_limited_until).not.toBeNull();
+			expect(account.rate_limited_until ?? 0).toBeGreaterThanOrEqual(
+				before + 60_000 - 1_000,
+			);
+			expect(account.rate_limited_until ?? 0).toBeLessThanOrEqual(
+				Date.now() + 60_000,
+			);
+			// The 429 streak is reserved for genuine quota exhaustion.
+			expect(account.consecutive_rate_limits).toBe(0);
+		},
+	);
 
 	it("records an audit row for the failed attempt before failing over", async () => {
 		// The production incident was diagnosed from exactly this row. Without

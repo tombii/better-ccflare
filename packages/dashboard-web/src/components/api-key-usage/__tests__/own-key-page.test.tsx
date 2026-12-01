@@ -520,7 +520,7 @@ function pageHarness({
 				option.queryKey?.includes("api-key-usage"),
 			);
 			expect(typeof query?.queryFn).toBe("function");
-			await (query?.queryFn as () => Promise<unknown>)();
+			await (query?.queryFn as () => Promise<unknown>)?.();
 		},
 		restore() {
 			for (const spy of [
