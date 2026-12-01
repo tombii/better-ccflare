@@ -15,7 +15,6 @@
 		"@better-ccflare/errors": "workspace:*"
 	},
 	"devDependencies": {
-		"@types/node": "^22.10.2",
 		"typescript": "^6.0.2"
 	}
 }
