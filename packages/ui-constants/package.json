@@ -8,7 +8,6 @@
 		"lint": "biome check --write --unsafe"
 	},
 	"devDependencies": {
-		"@types/bun": "1.1.15",
 		"typescript": "^6.0.2"
 	}
 }
