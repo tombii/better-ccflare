@@ -23,7 +23,11 @@ export const TIME_CONSTANTS = {
 	SESSION_DURATION_DEFAULT: 5 * 60 * 60 * 1000, // 5 hours - kept for backward compatibility - new code should use ANTHROPIC_SESSION_DURATION_DEFAULT
 
 	// Timeouts
-	STREAM_TIMEOUT_DEFAULT: 1000 * 60 * 1, // 1 minute
+	// Safety net for state whose end can never arrive (crashed client, dropped
+	// connection), not a liveness bound: it must outlast every timer that can
+	// still end a silent live stream — STREAM_READ_TIMEOUT_MS (5 min) and Bun's
+	// server idleTimeout (255 s).
+	STREAM_TIMEOUT_DEFAULT: 10 * 60 * 1000, // 10 minutes
 	// IDLE window for a stream read — the maximum time to wait for the NEXT
 	// chunk, not a budget for the whole stream. An Anthropic-compatible
 	// upstream only sends the `message_delta` frame that carries the final
