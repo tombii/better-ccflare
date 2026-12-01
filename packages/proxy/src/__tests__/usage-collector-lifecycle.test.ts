@@ -640,6 +640,36 @@ describe("UsageCollector request lifecycle", () => {
 		expect(saveRequestIds).toEqual([]);
 	});
 
+	it("keeps a live stream whose chunk gap exceeds the read-idle window (issue #576)", async () => {
+		// Use the compiled-in default, not the 2-minute beforeEach override.
+		delete process.env.CF_STREAM_TIMEOUT_MS;
+		const { collector, saveRequestIds } = harness();
+		collector.handleStart(makeStartMessage("slow-gap-stream"));
+		collector.handleChunk("slow-gap-stream", modelBearingChunk());
+
+		// 6 minutes is longer than STREAM_READ_TIMEOUT_MS (5 min), the longest a
+		// healthy stream can be silent, but shorter than the 10-minute sweep.
+		now += 6 * 60 * 1000;
+		testable(collector).cleanupStaleRequests();
+
+		expect(testable(collector).requests.has("slow-gap-stream")).toBe(true);
+
+		collector.handleChunk(
+			"slow-gap-stream",
+			new TextEncoder().encode(
+				'event: message_delta\ndata: {"type":"message_delta","usage":{"output_tokens":7}}\n\n',
+			),
+		);
+		await collector.handleEnd({
+			type: "end",
+			requestId: "slow-gap-stream",
+			success: true,
+		});
+		await collector.drain();
+
+		expect(saveRequestIds).toEqual(["slow-gap-stream"]);
+	});
+
 	it("keeps parser state but permanently releases payload capture for an old active stream", async () => {
 		const { collector, payloads, saveRequestIds } = harness(true);
 		const requestBody = Buffer.from("old active request").toString("base64");
