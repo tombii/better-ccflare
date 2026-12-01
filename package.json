@@ -33,7 +33,6 @@
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.9",
-		"@types/bun": "latest",
 		"bun-types": "latest",
 		"typescript": "^6.0.3"
 	},

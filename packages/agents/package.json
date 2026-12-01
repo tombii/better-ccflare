@@ -13,13 +13,11 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
-		"@better-ccflare/config": "workspace:*",
 		"@better-ccflare/logger": "workspace:*",
 		"@better-ccflare/security": "workspace:*",
 		"@better-ccflare/types": "workspace:*"
 	},
 	"devDependencies": {
-		"@types/node": "^22.20.7",
 		"typescript": "^6.0.3"
 	}
 }

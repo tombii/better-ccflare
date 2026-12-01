@@ -6,7 +6,6 @@
       "name": "ccflare",
       "devDependencies": {
         "@biomejs/biome": "2.6.9",
-        "@types/bun": "latest",
         "bun-types": "latest",
         "typescript": "^6.0.3",
       },
@@ -48,13 +47,11 @@
       "name": "@better-ccflare/agents",
       "version": "1.0.0",
       "dependencies": {
-        "@better-ccflare/config": "workspace:*",
         "@better-ccflare/logger": "workspace:*",
         "@better-ccflare/security": "workspace:*",
         "@better-ccflare/types": "workspace:*",
       },
       "devDependencies": {
-        "@types/node": "^22.20.7",
         "typescript": "^6.0.3",
       },
     },
@@ -129,7 +126,6 @@
         "tailwindcss-animate": "^1.0.7",
       },
       "devDependencies": {
-        "@types/bun": "latest",
         "@types/react": "^19.3.3",
         "@types/react-dom": "^19.3.0",
       },
@@ -172,7 +168,6 @@
       "version": "0.0.0",
       "dependencies": {
         "@better-ccflare/errors": "workspace:*",
-        "@better-ccflare/types": "workspace:*",
       },
       "devDependencies": {
         "typescript": "^6.0.2",
@@ -183,7 +178,6 @@
       "version": "0.1.0",
       "dependencies": {
         "@better-ccflare/core": "workspace:*",
-        "@better-ccflare/database": "workspace:*",
         "@better-ccflare/logger": "workspace:*",
       },
     },
@@ -191,7 +185,6 @@
       "name": "@better-ccflare/logger",
       "version": "0.1.0",
       "dependencies": {
-        "@better-ccflare/core": "workspace:*",
         "@better-ccflare/types": "workspace:*",
       },
     },
@@ -202,7 +195,6 @@
         "@better-ccflare/config": "workspace:*",
         "@better-ccflare/database": "workspace:*",
         "@better-ccflare/providers": "workspace:*",
-        "@better-ccflare/types": "workspace:*",
       },
     },
     "packages/openai-formats": {
@@ -210,7 +202,6 @@
       "version": "0.1.0",
       "dependencies": {
         "@better-ccflare/core": "workspace:*",
-        "@better-ccflare/http-common": "workspace:*",
         "@better-ccflare/logger": "workspace:*",
         "@better-ccflare/types": "workspace:*",
       },
@@ -532,8 +523,6 @@
     "@tanstack/query-core": ["@tanstack/query-core@5.108.4", "", {}, "sha512-2Ks5dlLWz4eXJrthOyG0qW3SLt3xx0RrQmAmN0rnmogiaaOYuWiAe6HAm9KE2b2v8nig+vraNz8fsfZ6fF6zFg=="],
 
     "@tanstack/react-query": ["@tanstack/react-query@5.108.4", "", { "dependencies": { "@tanstack/query-core": "5.108.4" }, "peerDependencies": { "@types/react": "^18 || ^19", "react": "^18 || ^19" }, "optionalPeers": ["@types/react"] }, "sha512-GlTa94kfEKTVsbzXe58rFA3GZ0ZE7N1aFtbZAfOS3XxMv8YNn4C+8rsz40LorHLazdm5PsqCroWaYAR+ZkMXMQ=="],
-
-    "@types/bun": ["@types/bun@1.4.5", "", { "dependencies": { "bun-types": "1.4.5" } }, "sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q=="],
 
     "@types/d3-array": ["@types/d3-array@3.2.2", "", {}, "sha512-hOLWVbm7uRza0BYXpIIW5pxfrKe0W+D5lrFiAEYR+pb6w3N2SwSMaJbXdUfSEv+dT4MfHBLtn5js0LAWaO6otw=="],
 
