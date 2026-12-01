@@ -177,14 +177,19 @@ export interface TransformStreamContext {
 	 * that ends without `[DONE]` may still be terminated (see the flush branch).
 	 */
 	hasSeenFinishReason: boolean;
-	hasSentContentBlockStart: boolean;
-	hasSentThinkingBlockStart: boolean;
-	thinkingBlockClosed: boolean;
-	textBlockClosed: boolean;
-	/** Anthropic block index for the thinking block (assigned by nextBlockIndex). */
-	thinkingBlockIndex: number;
-	/** Index of the text content block in the Anthropic stream (assigned by nextBlockIndex). */
-	textBlockIndex: number;
+	/**
+	 * Anthropic block index of the latest thinking block (assigned by
+	 * `nextBlockIndex`). Undefined until one opens; reasoning that resumes after
+	 * the block was closed opens a new one at the next index.
+	 */
+	thinkingBlockIndex?: number;
+	/** Same as thinkingBlockIndex, for the latest text block. */
+	textBlockIndex?: number;
+	/**
+	 * Index of the text or thinking block that has been started but not yet
+	 * stopped, if any. At most one of the two kinds is open at a time.
+	 */
+	openBlockIndex?: number;
 	promptTokens: number;
 	completionTokens: number;
 	cacheReadInputTokens: number;
