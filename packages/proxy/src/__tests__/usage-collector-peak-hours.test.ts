@@ -191,7 +191,7 @@ describe("UsageCollector - live summary carries peakHours", () => {
 					appliedModel: "deepseek-v4-pro",
 				} as Partial<StartMessage> & { requestId: string }),
 			);
-			expect(summary?.peakHours).toEqual({ active: true });
+			expect(summary?.peakHours).toEqual({ active: true, grace: false });
 		} finally {
 			globalThis.fetch = realFetch;
 			clearTokenHarborPeakCacheForTests();

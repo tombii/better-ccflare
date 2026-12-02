@@ -1036,6 +1036,22 @@ describe("RateLimitProgress — threshold tooltip wording", () => {
 				);
 			});
 
+			it("adds the grace chip when spending remaining quota at peak", () => {
+				// Grace means it IS peak, but routing deliberately does not skip
+				// the model, so the badge must not claim off-peak pricing.
+				const html = renderToStaticMarkup(
+					<RateLimitProgress
+						resetIso={null}
+						provider="anthropic-compatible"
+						peakHours={{ active: false, grace: true }}
+						peakPricedModels={["deepseek-v4-pro"]}
+					/>,
+				);
+				expect(html).toContain("Peak pricing: deepseek-v4-pro");
+				expect(html).toContain("Using up quota before reset");
+				expect(html).not.toContain("Off-peak pricing");
+			});
+
 			it("says Off-peak pricing when no peak-priced model is inside its window", () => {
 				const html = renderToStaticMarkup(
 					<RateLimitProgress

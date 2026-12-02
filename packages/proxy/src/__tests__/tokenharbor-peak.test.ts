@@ -391,13 +391,15 @@ describe("isPeakAffected", () => {
 		await getTokenHarborPeakListing(account);
 		expect(getTokenHarborPeakState(account.id, null, WED(2))).toEqual({
 			active: true,
+			grace: false,
 		});
 		expect(getTokenHarborPeakState(account.id, null, WED(15))).toEqual({
 			active: false,
+			grace: false,
 		});
 		expect(
 			getTokenHarborPeakState(account.id, "deepseek-v4-pro", WED(2)),
-		).toEqual({ active: true });
+		).toEqual({ active: true, grace: false });
 		// A flat-priced model has no window, so there is nothing to report.
 		expect(
 			getTokenHarborPeakState(account.id, "claude-opus-5.5", WED(2)),
@@ -417,11 +419,11 @@ describe("isPeakAffected", () => {
 		// model the client named, so the helper must resolve the remap itself.
 		expect(
 			getTokenHarborPeakState(account.id, "claude-opus-5-5", WED(2)),
-		).toEqual({ active: true });
+		).toEqual({ active: true, grace: false });
 		// An upstream id passed directly still matches.
 		expect(
 			getTokenHarborPeakState(account.id, "deepseek-v4-pro", WED(2)),
-		).toEqual({ active: true });
+		).toEqual({ active: true, grace: false });
 	});
 
 	it("discards a listing that resolves after the account cache was cleared", async () => {
@@ -627,15 +629,66 @@ describe("TokenHarbor peak grace near the shared reset", () => {
 
 		expect(getTokenHarborPeakState(account.id, null, WED(2))).toEqual({
 			active: false,
+			grace: true,
 		});
 		expect(
 			getTokenHarborPeakState(account.id, "deepseek-v4-pro", WED(2)),
-		).toEqual({ active: false });
+		).toEqual({ active: false, grace: true });
 		// Grace is judged against the ts it is asked about, so a request from
 		// long before the grace window still reports peak.
 		expect(
 			getTokenHarborPeakState(account.id, null, WED(2) - 48 * HOUR_MS),
-		).toEqual({ active: true });
+		).toEqual({ active: true, grace: false });
+	});
+
+	it("reports grace, not active, inside peak with a near reset", async () => {
+		const account = makeAccount();
+		await primeListing(account);
+		usageCache.set(account.id, usageResettingAt(WED(2), 23) as never);
+
+		expect(getTokenHarborPeakState(account.id, null, WED(2))).toEqual({
+			active: false,
+			grace: true,
+		});
+		expect(
+			getTokenHarborPeakState(account.id, "deepseek-v4-pro", WED(2)),
+		).toEqual({ active: false, grace: true });
+	});
+
+	it("reports active without grace when the reset is further out", async () => {
+		const account = makeAccount();
+		await primeListing(account);
+		usageCache.set(account.id, usageResettingAt(WED(2), 25) as never);
+
+		expect(getTokenHarborPeakState(account.id, null, WED(2))).toEqual({
+			active: true,
+			grace: false,
+		});
+	});
+
+	it("reports neither when the window is off peak, even with a near reset", async () => {
+		const account = makeAccount();
+		await primeListing(account);
+		usageCache.set(account.id, usageResettingAt(WED(15), 23) as never);
+
+		expect(getTokenHarborPeakState(account.id, null, WED(15))).toEqual({
+			active: false,
+			grace: false,
+		});
+	});
+
+	it("never reports grace when the caller ignores it (request summaries)", async () => {
+		const account = makeAccount();
+		await primeListing(account);
+		usageCache.set(account.id, usageResettingAt(WED(2), 23) as never);
+
+		expect(getTokenHarborPeakState(account.id, null, WED(2), false)).toEqual({
+			active: true,
+			grace: false,
+		});
+		expect(
+			getTokenHarborPeakState(account.id, "deepseek-v4-pro", WED(2), false),
+		).toEqual({ active: true, grace: false });
 	});
 
 	it("can report the price window at a timestamp without the live grace", async () => {
@@ -643,24 +696,28 @@ describe("TokenHarbor peak grace near the shared reset", () => {
 		await primeListing(account);
 		usageCache.set(account.id, usageResettingAt(WED(2), 23) as never);
 
-		// Inside grace the live badge follows routing and reads off peak…
+		// Inside grace the live badge follows routing and reports grace…
 		expect(getTokenHarborPeakState(account.id, null, WED(2))).toEqual({
 			active: false,
+			grace: true,
 		});
 		// …while a request summary keeps the window it was billed under.
 		expect(getTokenHarborPeakState(account.id, null, WED(2), false)).toEqual({
 			active: true,
+			grace: false,
 		});
 		expect(
 			getTokenHarborPeakState(account.id, "deepseek-v4-pro", WED(2), false),
-		).toEqual({ active: true });
+		).toEqual({ active: true, grace: false });
 
 		// Outside the peak window both agree.
 		expect(getTokenHarborPeakState(account.id, null, WED(15))).toEqual({
 			active: false,
+			grace: false,
 		});
 		expect(getTokenHarborPeakState(account.id, null, WED(15), false)).toEqual({
 			active: false,
+			grace: false,
 		});
 	});
 });
