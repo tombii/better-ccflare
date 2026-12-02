@@ -828,6 +828,37 @@ describe("api_key_account_restricted", () => {
 	});
 });
 
+// ── Excluded providers on the forced-account path ─────────────────────────────
+
+describe("provider_excluded", () => {
+	it("answers 503 when the pinned account's provider is excluded for the request", async () => {
+		const ctx = makeContext([makeAccount({ id: "acc-1", name: "anthropic" })]);
+		const proxy = spyOn(handlersModule, "proxyWithAccount");
+
+		const response = await handleProxy(
+			makeRequest("claude-opus-4-5", {
+				"x-better-ccflare-exclude-providers": "anthropic-oauth",
+				"x-better-ccflare-account-id": "acc-1",
+			}),
+			PROXY_URL,
+			ctx,
+			null,
+			null,
+			null,
+		);
+
+		expect(response.status).toBe(503);
+		const body = (await response.json()) as {
+			type: string;
+			error: Record<string, unknown>;
+		};
+		expect(body.type).toBe("error");
+		expect(body.error.type).toBe("service_unavailable_error");
+		expect(body.error.code).toBe("provider_excluded");
+		expect(proxy).not.toHaveBeenCalled();
+	});
+});
+
 // ── Local web_search interception ─────────────────────────────────────────────
 
 describe("web_search interception and the model allowlist", () => {

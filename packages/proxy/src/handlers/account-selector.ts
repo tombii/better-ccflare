@@ -250,6 +250,35 @@ export function getModelFamilyExhaustionInfo(
 	return exhaustionInfoMap.get(meta) ?? null;
 }
 
+export interface ProviderExclusionDenial {
+	accountName: string;
+	accountId: string;
+	provider: string;
+}
+
+// Set when the forced-account header names an account whose provider this
+// request excludes. proxy.ts reads this to answer provider_excluded instead of
+// the generic pool_exhausted 503.
+const providerExclusionDenialMap = new WeakMap<
+	RequestMeta,
+	ProviderExclusionDenial
+>();
+
+/** Store a provider-exclusion denial on a RequestMeta for downstream consumption */
+export function setProviderExclusionDenial(
+	meta: RequestMeta,
+	denial: ProviderExclusionDenial,
+): void {
+	providerExclusionDenialMap.set(meta, denial);
+}
+
+/** Retrieve a provider-exclusion denial from a RequestMeta (null if not set) */
+export function getProviderExclusionDenial(
+	meta: RequestMeta,
+): ProviderExclusionDenial | null {
+	return providerExclusionDenialMap.get(meta) ?? null;
+}
+
 // ── xAI cache-native conversation affinity (issue #319 minimal slice) ──────
 //
 // Module-level WeakMap to store the derived xAI conv id per RequestMeta,
@@ -759,6 +788,46 @@ export async function selectAccountsForRequest(
 		!pin?.trim() ||
 		isModelAllowedForApiKey(stripModelRouting(pin).trim(), keyRestrictions);
 
+	// Filter out excluded providers (e.g. claude-oauth excluded by the responses adapter)
+	const excludeProviders =
+		meta.headers
+			?.get("x-better-ccflare-exclude-providers")
+			?.split(",")
+			.map((p) => p.trim())
+			.filter(Boolean) ?? [];
+
+	/**
+	 * Whether `account`'s provider is excluded for this request. Split out of
+	 * `applyExclusions` so a caller can test membership WITHOUT emitting that
+	 * function's warning: the warning counts the list it was handed, and the
+	 * combo path hands it the whole fleet while caring only about the slots it
+	 * actually skips.
+	 */
+	const isProviderExcluded = (a: Account): boolean => {
+		for (const ex of excludeProviders) {
+			// "anthropic-oauth" targets only Anthropic OAuth accounts (refresh_token present),
+			// leaving Anthropic API key accounts (console mode) eligible.
+			if (ex === "anthropic-oauth") {
+				if (a.provider === "anthropic" && a.refresh_token != null) return true;
+			} else if (a.provider === ex) {
+				return true;
+			}
+		}
+		return false;
+	};
+
+	const applyExclusions = (accounts: Account[]): Account[] => {
+		if (excludeProviders.length === 0) return accounts;
+		const filtered = accounts.filter((a) => !isProviderExcluded(a));
+		const skipped = accounts.length - filtered.length;
+		if (skipped > 0) {
+			log.warn(
+				`Skipping ${skipped} account(s) excluded for this request type (Codex CLI traffic must not use Anthropic OAuth accounts)`,
+			);
+		}
+		return filtered;
+	};
+
 	// Check if a specific account is requested via special header
 	if (meta.headers) {
 		const forcedAccountId = meta.headers.get("x-better-ccflare-account-id");
@@ -802,6 +871,21 @@ export async function selectAccountsForRequest(
 						setApiKeyRestrictionDenial(meta, {
 							scope: "forced account",
 							removed: 1,
+						});
+						return [];
+					}
+
+					// After the key-restriction refusal on purpose: a restricted
+					// key must not learn about accounts it may not name.
+					if (isProviderExcluded(forcedAccount)) {
+						const provider = forcedAccount.provider ?? "unknown";
+						log.warn(
+							`Forced account ${forcedAccount.name} uses provider ${provider}, which this request excludes — refusing rather than substituting the account`,
+						);
+						setProviderExclusionDenial(meta, {
+							accountName: forcedAccount.name,
+							accountId: forcedAccount.id,
+							provider,
 						});
 						return [];
 					}
@@ -987,46 +1071,6 @@ export async function selectAccountsForRequest(
 			}
 		}
 	}
-
-	// Filter out excluded providers (e.g. claude-oauth excluded by the responses adapter)
-	const excludeProviders =
-		meta.headers
-			?.get("x-better-ccflare-exclude-providers")
-			?.split(",")
-			.map((p) => p.trim())
-			.filter(Boolean) ?? [];
-
-	/**
-	 * Whether `account`'s provider is excluded for this request. Split out of
-	 * `applyExclusions` so a caller can test membership WITHOUT emitting that
-	 * function's warning: the warning counts the list it was handed, and the
-	 * combo path hands it the whole fleet while caring only about the slots it
-	 * actually skips.
-	 */
-	const isProviderExcluded = (a: Account): boolean => {
-		for (const ex of excludeProviders) {
-			// "anthropic-oauth" targets only Anthropic OAuth accounts (refresh_token present),
-			// leaving Anthropic API key accounts (console mode) eligible.
-			if (ex === "anthropic-oauth") {
-				if (a.provider === "anthropic" && a.refresh_token != null) return true;
-			} else if (a.provider === ex) {
-				return true;
-			}
-		}
-		return false;
-	};
-
-	const applyExclusions = (accounts: Account[]): Account[] => {
-		if (excludeProviders.length === 0) return accounts;
-		const filtered = accounts.filter((a) => !isProviderExcluded(a));
-		const skipped = accounts.length - filtered.length;
-		if (skipped > 0) {
-			log.warn(
-				`Skipping ${skipped} account(s) excluded for this request type (Codex CLI traffic must not use Anthropic OAuth accounts)`,
-			);
-		}
-		return filtered;
-	};
 
 	// Try combo-aware routing if a model is provided. Skipped entirely when
 	// skipCombo is set (see the `options` doc above), when combos are switched
