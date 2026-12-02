@@ -507,9 +507,10 @@ export interface AccountResponse {
 	nightWindowEnabled?: boolean;
 	/**
 	 * Runtime-only, server-computed peak-hours state (not persisted). `null` for
-	 * providers without a peak concept.
+	 * providers without a peak concept. `grace` is true when the peak window is
+	 * active but TokenHarbor's pre-reset allowance grace is suppressing the skip.
 	 */
-	peakHours?: { active: boolean } | null;
+	peakHours?: { active: boolean; grace?: boolean } | null;
 	usagePauseFiveHourThreshold: number | null; // Stored 5-hour percentage; null = never set
 	usagePauseWeeklyThreshold: number | null; // Stored weekly percentage; null = never set
 	usagePauseFiveHourEnabled: boolean; // Whether the 5-hour threshold is in force

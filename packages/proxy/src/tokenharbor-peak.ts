@@ -103,6 +103,24 @@ function isTokenHarborResetGrace(accountId: string, ts: number): boolean {
 }
 
 /**
+ * Peak state of one window. `grace` is reported separately from `active` so
+ * callers can tell "off peak" from "peak, but spending leftover quota on
+ * purpose" (see {@link isTokenHarborResetGrace}).
+ */
+function getWindowPeakState(
+	window: { startMin: number; endMin: number },
+	ts: number,
+	accountId: string,
+	applyGrace = true,
+): { active: boolean; grace: boolean } {
+	if (isInOffPeakWindow(window, ts)) return { active: false, grace: false };
+	if (applyGrace && isTokenHarborResetGrace(accountId, ts)) {
+		return { active: false, grace: true };
+	}
+	return { active: true, grace: false };
+}
+
+/**
  * Whether a peak-priced window currently constrains routing: inside peak, and
  * not inside the pre-reset grace. Both `isPeakAffected` and the badge use this
  * so the routing decision and the UI status cannot disagree.
@@ -113,10 +131,7 @@ function isPeakActive(
 	accountId: string,
 	applyGrace = true,
 ): boolean {
-	return (
-		!isInOffPeakWindow(window, ts) &&
-		(!applyGrace || !isTokenHarborResetGrace(accountId, ts))
-	);
+	return getWindowPeakState(window, ts, accountId, applyGrace).active;
 }
 
 /**
@@ -468,20 +483,28 @@ export function getPeakPricedModelIds(accountId: string): string[] | null {
  * that model. With `model` given the question is narrowed to that one model,
  * which is what a request summary wants.
  *
+ * `grace` is true when a window is in peak but the pre-reset grace is
+ * deliberately not skipping it: the allowance is use-it-or-lose-it, so the
+ * last hours before the shared reset spend peak-priced models at peak price
+ * rather than let the remainder expire. `active` stays false then, so
+ * `{ active: false, grace: true }` means "peak, spent on purpose" while
+ * `{ active: false, grace: false }` means off peak.
+ *
  * Returns null when the account has no cached listing (never fetched, fetch
  * failed, or the toggle was never on) — "no opinion", not "off peak".
  *
  * `applyGrace = false` evaluates only the price window at `ts`, ignoring the
- * live pre-reset grace. Request summaries pass it so a historical request keeps
- * the window it was actually billed under instead of flipping when the usage
- * window rolls; the live account badge keeps the default.
+ * live pre-reset grace (so it never reports `grace`). Request summaries pass it
+ * so a historical request keeps the window it was actually billed under instead
+ * of flipping when the usage window rolls; the live account badge keeps the
+ * default.
  */
 export function getTokenHarborPeakState(
 	accountId: string,
 	model: string | null | undefined,
 	ts = Date.now(),
 	applyGrace = true,
-): { active: boolean } | null {
+): { active: boolean; grace: boolean } | null {
 	const listing = listings.get(accountId);
 	if (!listing) return null;
 
@@ -494,12 +517,14 @@ export function getTokenHarborPeakState(
 			listing.models.get(mapped) ??
 			listing.models.get(stripModelRouting(model));
 		if (!window) return null;
-		return { active: isPeakActive(window, ts, accountId, applyGrace) };
+		return getWindowPeakState(window, ts, accountId, applyGrace);
 	}
 
+	let grace = false;
 	for (const window of listing.models.values()) {
-		if (isPeakActive(window, ts, accountId, applyGrace))
-			return { active: true };
+		const state = getWindowPeakState(window, ts, accountId, applyGrace);
+		if (state.active) return { active: true, grace: false };
+		if (state.grace) grace = true;
 	}
-	return { active: false };
+	return { active: false, grace };
 }

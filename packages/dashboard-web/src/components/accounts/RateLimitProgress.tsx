@@ -30,7 +30,7 @@ interface RateLimitProgressProps {
 	usageThrottledUntil?: number | null; // Timestamp (ms) until proactive usage throttling clears
 	usageThrottledWindows?: string[]; // Exact usage windows currently being throttled
 	provider: string;
-	peakHours?: { active: boolean } | null; // Server-computed peak state (/api/accounts)
+	peakHours?: { active: boolean; grace?: boolean } | null; // Server-computed peak state (/api/accounts)
 	peakPricedModels?: string[] | null; // TokenHarbor: models the account's listing marks peak-priced
 	className?: string;
 	showWeekly?: boolean; // Whether to show weekly usage as well
@@ -211,27 +211,40 @@ function DeepseekPeakBadge({ isPeak }: { isPeak: boolean }) {
  */
 function TokenHarborPeakBadge({
 	isPeak,
+	grace = false,
 	models,
 }: {
 	isPeak: boolean;
+	grace?: boolean;
 	models?: string[] | null;
 }) {
 	const which =
 		models && models.length > 0 ? models.join(", ") : "peak-priced models";
+	// Grace is still peak pricing; only the skip is off, to spend leftover quota.
+	const peak = isPeak || grace;
 	return (
 		<div className="flex items-center gap-2">
 			<span
 				className={`inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-full ${
-					isPeak
+					peak
 						? "bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400"
 						: "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
 				}`}
 			>
 				<span
-					className={`h-1.5 w-1.5 rounded-full ${isPeak ? "bg-orange-500" : "bg-green-500"}`}
+					className={`h-1.5 w-1.5 rounded-full ${peak ? "bg-orange-500" : "bg-green-500"}`}
 				/>
-				{isPeak ? `Peak pricing: ${which}` : "Off-peak pricing"}
+				{peak ? `Peak pricing: ${which}` : "Off-peak pricing"}
 			</span>
+			{grace && (
+				<span
+					className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"
+					title="Inside the last hours before this account's weekly reset with quota left, so peak-priced models are used at peak price instead of letting the allowance expire."
+				>
+					<span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+					Using up quota before reset
+				</span>
+			)}
 		</div>
 	);
 }
@@ -292,6 +305,7 @@ export function RateLimitProgress({
 				<div className={cn("space-y-3", className)}>
 					<TokenHarborPeakBadge
 						isPeak={peakHours.active}
+						grace={peakHours.grace}
 						models={peakPricedModels}
 					/>
 				</div>
@@ -840,7 +854,11 @@ export function RateLimitProgress({
 			)}
 			{(provider === "tokenharbor" || provider === "anthropic-compatible") &&
 				peakHours && (
-					<TokenHarborPeakBadge isPeak={isPeak} models={peakPricedModels} />
+					<TokenHarborPeakBadge
+						isPeak={isPeak}
+						grace={peakHours.grace}
+						models={peakPricedModels}
+					/>
 				)}
 			{hasOrphanThrottledWindow && usageThrottledUntil != null && (
 				<div className="flex items-center justify-between">
