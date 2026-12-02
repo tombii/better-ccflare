@@ -36,5 +36,5 @@
 		"bun-types": "latest",
 		"typescript": "^6.0.3"
 	},
-	"version": "3.6.17"
+	"version": "3.6.18"
 }
