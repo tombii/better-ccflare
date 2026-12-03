@@ -936,6 +936,40 @@ describe("transformStreamingResponse — flush path (no [DONE])", () => {
 	});
 });
 
+// ── transformStreamingResponse — in-band upstream errors ─────────────────────
+
+describe("transformStreamingResponse — in-band upstream errors", () => {
+	it("emits an Anthropic error event instead of a successful end_turn", async () => {
+		// A gateway can answer HTTP 200 and then send `data: {"error":...}`
+		// mid-stream. Ignoring it would end the message empty as a success.
+		const upstream = makeOpenAIStream([
+			JSON.stringify({
+				id: "c1",
+				model: "gpt-4",
+				choices: [{ index: 0, delta: { content: "Hi" }, finish_reason: null }],
+			}),
+			JSON.stringify({
+				error: { message: "upstream overloaded", code: 502 },
+			}),
+			"[DONE]",
+		]);
+		const events = parseSSEEvents(
+			await readStream(transformStreamingResponse(upstream).body),
+		);
+
+		const errorEvent = events.find((e) => e.event === "error");
+		expect(errorEvent).toBeDefined();
+		if (!errorEvent) throw new Error("expected error event");
+		const payload = parseEventData(errorEvent);
+		expect(payload.type).toBe("error");
+		expect(payload.error.message).toBe("upstream overloaded");
+
+		const types = events.map((e) => e.event);
+		expect(types).not.toContain("message_delta");
+		expect(types).not.toContain("message_stop");
+	});
+});
+
 // ── transformStreamingResponse — thinking/reasoning blocks ───────────────────
 
 describe("transformStreamingResponse — reasoning_content (thinking blocks)", () => {

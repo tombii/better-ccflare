@@ -178,6 +178,12 @@ export interface TransformStreamContext {
 	 */
 	hasSeenFinishReason: boolean;
 	/**
+	 * True once an in-band upstream `data.error` has been surfaced as an
+	 * Anthropic `error` event. The message ends there: neither `[DONE]` nor
+	 * flush may append a successful end_turn after it.
+	 */
+	hasEmittedError: boolean;
+	/**
 	 * Anthropic block index of the latest thinking block (assigned by
 	 * `nextBlockIndex`). Undefined until one opens; reasoning that resumes after
 	 * the block was closed opens a new one at the next index.

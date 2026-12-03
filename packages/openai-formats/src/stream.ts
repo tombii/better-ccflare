@@ -257,6 +257,7 @@ export function transformStreamingResponse(
 					contextWindowSize: undefined,
 					hasSentStart: false,
 					hasSeenFinishReason: false,
+					hasEmittedError: false,
 					promptTokens: 0,
 					completionTokens: 0,
 					cacheReadInputTokens: 0,
@@ -281,6 +282,7 @@ export function transformStreamingResponse(
 					// `flush`, which would otherwise widen it back to `T | null` at
 					// every use below.
 					const context = streamContext;
+					if (context.hasEmittedError) return;
 					// Decode the chunk and add to buffer
 					context.buffer += decoder.decode(chunk, { stream: true });
 					const lines = context.buffer.split("\n");
@@ -288,6 +290,7 @@ export function transformStreamingResponse(
 					context.buffer = lines.pop() || "";
 
 					for (const line of lines) {
+						if (context.hasEmittedError) break;
 						const trimmed = line.trim();
 						if (!trimmed?.startsWith("data:")) continue;
 
@@ -355,6 +358,30 @@ export function transformStreamingResponse(
 						// Parse OpenAI chunk
 						try {
 							const data = JSON.parse(dataStr);
+
+							// A gateway can answer HTTP 200 and then report the failure
+							// in-band. Surface it as an Anthropic error frame and end the
+							// message there — falling through would finish the message as
+							// a successful (empty) end_turn.
+							if (data.error) {
+								const upstreamError = data.error as {
+									type?: string;
+									message?: string;
+								};
+								const errorEvent = {
+									type: "error",
+									error: {
+										type: upstreamError.type || "api_error",
+										message: upstreamError.message || "Upstream provider error",
+									},
+								};
+								controller.enqueue(encoder.encode(`event: error\n`));
+								controller.enqueue(
+									encoder.encode(`data: ${JSON.stringify(errorEvent)}\n\n`),
+								);
+								context.hasEmittedError = true;
+								continue;
+							}
 
 							// Truthy, not `!= null`: some senders emit `finish_reason: ""` on
 							// every chunk to mean "still generating", and treating that as a
@@ -586,7 +613,9 @@ export function transformStreamingResponse(
 				}
 			},
 			flush(controller) {
-				if (!streamContext) return;
+				// An in-band error already terminated the message; appending
+				// end_turn/message_stop here would report it as a success.
+				if (!streamContext || streamContext.hasEmittedError) return;
 				// Bind to a non-null local so TypeScript's null-narrowing holds for
 				// the rest of this call (see `transform` above for why).
 				const context = streamContext;
