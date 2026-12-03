@@ -624,9 +624,9 @@ export async function getOrderedAccounts(
 		// The auto-refresh scheduler's probes must still get through: that is
 		// how a capped account's window-reset is detected, and a capped account
 		// is neither `paused` nor `rate_limited_until`, so nothing else would
-		// let it back in.
-		const isAutoRefreshBypass =
-			meta.headers?.get("x-better-ccflare-bypass-session") === "true";
+		// let it back in. The gate is the process-local probe secret, not the
+		// bypass marker: any client can set `x-better-ccflare-bypass-session`.
+		const isVerifiedInternalProbe = isInternalProbe(meta.headers, ctx);
 		// Deliberately narrow: this removes ONLY usage-capped accounts. The
 		// paused / requires_reauth / rate_limited_until checks stay where they
 		// already are, inside the strategies, because some of them rely on
@@ -634,7 +634,7 @@ export async function getOrderedAccounts(
 		// account before deciding anything). Filtering those here too would
 		// silently change strategy behaviour, which is not what this fix is for.
 		const now = Date.now();
-		const candidates = isAutoRefreshBypass
+		const candidates = isVerifiedInternalProbe
 			? allAccounts
 			: allAccounts.filter((account) => {
 					const usage = usageSnapshot(account);
@@ -947,10 +947,8 @@ export async function selectAccountsForRequest(
 					// deliberately keeps re-probing those accounts (every 10 min) so a
 					// transiently broken account can prove itself healthy again and be
 					// auto-resumed (#262) — a probe that never reaches the account it names
-					// can never do that. The bypass header alone must NOT unlock it: only
-					// the scheduler holds the process-local probe secret.
-					const isAutoRefreshBypass =
-						meta.headers.get("x-better-ccflare-bypass-session") === "true";
+					// can never do that. The bypass headers alone must NOT unlock any of
+					// this: only the scheduler holds the process-local probe secret.
 					const forcedUsage = usageSnapshot(forcedAccount);
 					const available = isAccountAvailable(
 						forcedAccount,
@@ -979,9 +977,12 @@ export async function selectAccountsForRequest(
 					const isFailureThresholdPaused =
 						!!forcedAccount.paused &&
 						forcedAccount.pause_reason === "failure_threshold";
+					// The keepalive scheduler also force-routes with the secret, so
+					// the generic verified check gates those cases.
+					const isVerifiedInternalProbe = isInternalProbe(meta.headers, ctx);
 					const allowThrough =
 						available ||
-						(isAutoRefreshBypass &&
+						(isVerifiedInternalProbe &&
 							!forcedAccount.requires_reauth &&
 							(isOveragePaused || isRateLimited || isUsageCapped)) ||
 						(isInternalAutoRefreshProbe &&

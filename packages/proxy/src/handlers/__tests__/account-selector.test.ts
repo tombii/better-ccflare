@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { usageCache } from "@better-ccflare/providers";
 import type {
 	Account,
 	ComboWithSlots,
@@ -6,6 +7,7 @@ import type {
 } from "@better-ccflare/types";
 import {
 	getComboSlotInfo,
+	getOrderedAccounts,
 	resolveEffectiveModel,
 	selectAccountsForRequest,
 	setComboSlotInfo,
@@ -91,6 +93,15 @@ function makeCtx(
 		refreshInFlight: new Map(),
 		asyncWriter: { enqueue: mock(() => {}) },
 	} as unknown as ProxyContext;
+}
+
+function verifiedProbeHeaders(accountId: string): Headers {
+	return new Headers({
+		"x-better-ccflare-account-id": accountId,
+		"x-better-ccflare-bypass-session": "true",
+		"x-better-ccflare-auto-refresh": "true",
+		[INTERNAL_PROBE_SECRET_HEADER]: "probe-secret",
+	});
 }
 
 // ── setComboSlotInfo / getComboSlotInfo ───────────────────────────────────────
@@ -725,11 +736,11 @@ describe("selectAccountsForRequest — combo routing", () => {
 describe("selectAccountsForRequest — auto-refresh bypass (overage-paused accounts)", () => {
 	/**
 	 * The auto-refresh scheduler intentionally refreshes accounts that are paused
-	 * due to auto_pause_on_overage. It sends x-better-ccflare-bypass-session: true
-	 * alongside x-better-ccflare-account-id. The selector must allow these through
-	 * so the scheduler can hit the real endpoint and trigger auto-resume.
+	 * due to auto_pause_on_overage. It force-routes with the process-local probe
+	 * secret, which the selector must honor so the scheduler can hit the real
+	 * endpoint and trigger auto-resume. The bare bypass header must not.
 	 */
-	it("allows overage-paused account when bypass-session header is present", async () => {
+	it("allows overage-paused account for a verified auto-refresh probe", async () => {
 		const overagePausedAcc = makeAccount({
 			id: "acc-overage",
 			name: "overage-paused",
@@ -747,18 +758,51 @@ describe("selectAccountsForRequest — auto-refresh bypass (overage-paused accou
 			refreshInFlight: new Map(),
 			asyncWriter: { enqueue: mock(() => {}) },
 			usageWorker: { postMessage: mock(() => {}) },
+			internalProbeSecret: "probe-secret",
+		} as unknown as ProxyContext;
+		const meta = makeRequestMeta({
+			headers: verifiedProbeHeaders("acc-overage"),
+		});
+
+		const result = await selectAccountsForRequest(meta, ctx);
+		// Overage-paused account must be returned directly — the verified probe overrides the guard
+		expect(result).toHaveLength(1);
+		expect(result[0]?.id).toBe("acc-overage");
+	});
+
+	it("refuses a forged bypass-session header for an overage-paused account", async () => {
+		// The bypass markers alone must not unlock a paused account: only the
+		// process-local probe secret the scheduler holds does.
+		const overagePausedAcc = makeAccount({
+			id: "acc-overage",
+			name: "overage-paused",
+			paused: true,
+			auto_pause_on_overage_enabled: true,
+			pause_reason: "overage",
+		});
+		const activeAcc = makeAccount({ id: "acc-active", name: "active" });
+		const ctx: ProxyContext = {
+			strategy: { select: mock(() => [activeAcc]) },
+			dbOps: {
+				getAllAccounts: mock(async () => [overagePausedAcc, activeAcc]),
+				getActiveComboForFamily: mock(async () => null),
+			},
+			refreshInFlight: new Map(),
+			asyncWriter: { enqueue: mock(() => {}) },
+			usageWorker: { postMessage: mock(() => {}) },
+			internalProbeSecret: "probe-secret",
 		} as unknown as ProxyContext;
 		const meta = makeRequestMeta({
 			headers: new Headers({
 				"x-better-ccflare-account-id": "acc-overage",
 				"x-better-ccflare-bypass-session": "true",
+				"x-better-ccflare-auto-refresh": "true",
+				// no x-better-ccflare-internal-probe-secret
 			}),
 		});
 
 		const result = await selectAccountsForRequest(meta, ctx);
-		// Overage-paused account must be returned directly — bypass-session overrides the guard
-		expect(result).toHaveLength(1);
-		expect(result[0]?.id).toBe("acc-overage");
+		expect(result.map((a) => a.id)).toEqual(["acc-active"]);
 	});
 
 	it("still blocks overage-paused account without the bypass-session header", async () => {
@@ -828,7 +872,7 @@ describe("selectAccountsForRequest — auto-refresh bypass (overage-paused accou
 		expect(result[0]?.id).toBe("acc-active");
 	});
 
-	it("allows rate-limited (non-paused) account when bypass-session header is present", async () => {
+	it("allows rate-limited (non-paused) account for a verified auto-refresh probe", async () => {
 		// The scheduler probes rate-limited accounts to detect when the window has reset.
 		// Without this fix the account selector falls through to SessionStrategy and routes
 		// to a *different* account, corrupting the intended account's rate_limit_reset row.
@@ -848,16 +892,12 @@ describe("selectAccountsForRequest — auto-refresh bypass (overage-paused accou
 			refreshInFlight: new Map(),
 			asyncWriter: { enqueue: mock(() => {}) },
 			usageWorker: { postMessage: mock(() => {}) },
+			internalProbeSecret: "probe-secret",
 		} as unknown as ProxyContext;
-		const meta = makeRequestMeta({
-			headers: new Headers({
-				"x-better-ccflare-account-id": "acc-rl",
-				"x-better-ccflare-bypass-session": "true",
-			}),
-		});
+		const meta = makeRequestMeta({ headers: verifiedProbeHeaders("acc-rl") });
 
 		const result = await selectAccountsForRequest(meta, ctx);
-		// Rate-limited account must be returned directly — bypass-session overrides the guard
+		// Rate-limited account must be returned directly — the verified probe overrides the guard
 		expect(result).toHaveLength(1);
 		expect(result[0]?.id).toBe("acc-rl");
 	});
@@ -892,6 +932,67 @@ describe("selectAccountsForRequest — auto-refresh bypass (overage-paused accou
 		// Failure-paused accounts must NOT be bypassed — the endpoint is broken
 		expect(result).toHaveLength(1);
 		expect(result[0]?.id).toBe("acc-active");
+	});
+});
+
+// ── getOrderedAccounts — usage-cap bypass requires a verified probe ──────────
+
+describe("getOrderedAccounts — usage-cap bypass requires a verified probe", () => {
+	const CAPPED_ID = "acc-usage-capped";
+	const ROUTABLE_ID = "acc-routable";
+	const PROBE_SECRET = "probe-secret";
+
+	afterEach(() => {
+		usageCache.delete(CAPPED_ID);
+		usageCache.delete(ROUTABLE_ID);
+	});
+
+	function makeOrderedCtx(): ProxyContext {
+		const capped = makeAccount({ id: CAPPED_ID, name: "usage-capped" });
+		const routable = makeAccount({ id: ROUTABLE_ID, name: "routable" });
+		return {
+			strategy: { select: mock((accounts: Account[]) => accounts) },
+			dbOps: {
+				getAllAccounts: mock(async () => [capped, routable]),
+				getActiveComboForFamily: mock(async () => null),
+			},
+			refreshInFlight: new Map(),
+			asyncWriter: { enqueue: mock(() => {}) },
+			usageWorker: { postMessage: mock(() => {}) },
+			internalProbeSecret: PROBE_SECRET,
+		} as unknown as ProxyContext;
+	}
+
+	function capUsage(): void {
+		usageCache.set(CAPPED_ID, {
+			five_hour: { utilization: 0, resets_at: null },
+			seven_day: {
+				utilization: 100,
+				resets_at: new Date(Date.now() + 3_600_000).toISOString(),
+			},
+		});
+	}
+
+	it("does not restore a usage-capped account for a forged bypass-session header", async () => {
+		capUsage();
+		const meta = makeRequestMeta({
+			headers: new Headers({
+				"x-better-ccflare-bypass-session": "true",
+				"x-better-ccflare-auto-refresh": "true",
+				// no x-better-ccflare-internal-probe-secret
+			}),
+		});
+
+		const { ordered } = await getOrderedAccounts(meta, makeOrderedCtx());
+		expect(ordered.map((a) => a.id)).toEqual([ROUTABLE_ID]);
+	});
+
+	it("restores a usage-capped account for a verified internal probe", async () => {
+		capUsage();
+		const meta = makeRequestMeta({ headers: verifiedProbeHeaders(CAPPED_ID) });
+
+		const { ordered } = await getOrderedAccounts(meta, makeOrderedCtx());
+		expect(ordered.map((a) => a.id)).toEqual([CAPPED_ID, ROUTABLE_ID]);
 	});
 });
 
