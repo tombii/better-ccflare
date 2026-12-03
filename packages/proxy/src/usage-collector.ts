@@ -677,15 +677,9 @@ export class UsageCollector {
 			return;
 		}
 
-		// Update account usage if authenticated. Hand over the request's start
-		// time so a session opened by this request is anchored to it rather than
-		// to this queued write's execution time — see incrementUsage.
-		if (msg.accountId && msg.accountId !== NO_ACCOUNT_ID) {
-			const accountId = msg.accountId; // Capture for closure
-			this.asyncWriter.enqueue(async () =>
-				this.dbOps.updateAccountUsage(accountId, msg.timestamp),
-			);
-		}
+		// Account usage counters are incremented once per upstream response by
+		// processProxyResponse (updateAccountMetadata). Incrementing here too
+		// doubled request_count/total_requests/session_request_count.
 	}
 
 	handleChunk(requestId: string, data: Uint8Array): void {
