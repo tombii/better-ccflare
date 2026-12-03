@@ -34,7 +34,11 @@ import {
 	DatabaseFactory,
 	initPayloadEncryption,
 } from "@better-ccflare/database";
-import { AlertService, APIRouter } from "@better-ccflare/http-api";
+import {
+	AlertService,
+	APIRouter,
+	isDebugAccessAllowed,
+} from "@better-ccflare/http-api";
 import {
 	LeastUsedStrategy,
 	SessionAffinityStrategy,
@@ -1918,6 +1922,37 @@ export default async function startServer(options?: {
 				: {}),
 			async fetch(req: Request) {
 				const url = new URL(req.url);
+
+				// Debug endpoints expose heap snapshots (which contain secrets), so
+				// restrict them to the socket peer being localhost. Checked here,
+				// before auth/SPA handling, so every /api/debug path is covered.
+				// Client-supplied forwarding headers are deliberately ignored.
+				if (
+					url.pathname === "/api/debug" ||
+					url.pathname.startsWith("/api/debug/")
+				) {
+					const address = serverInstance?.requestIP(req)?.address ?? null;
+					if (
+						!isDebugAccessAllowed(
+							address,
+							process.env.CCFLARE_DEBUG_ALLOW_LAN === "1",
+						)
+					) {
+						return new Response(
+							JSON.stringify({
+								type: "error",
+								error: {
+									type: "permission_error",
+									message: "Debug endpoints are only available from localhost",
+								},
+							}),
+							{
+								status: 403,
+								headers: { "Content-Type": "application/json" },
+							},
+						);
+					}
+				}
 
 				// Serve the dashboard SPA + static assets BEFORE the
 				// authentication-gated API router. The dashboard shell is public

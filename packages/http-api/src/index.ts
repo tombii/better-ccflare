@@ -10,4 +10,5 @@ export { AuthService } from "./services/auth-service";
 // Export types
 export * from "./types";
 // Export utilities
+export * from "./utils/debug-access";
 export * from "./utils/http-error";
