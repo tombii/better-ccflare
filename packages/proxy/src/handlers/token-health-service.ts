@@ -35,7 +35,7 @@ export function createTokenHealthService(): TokenHealthService {
 			if (needsReauth.length > 0) {
 				log.warn(`🔄 ${needsReauth.length} account(s) need re-authentication:`);
 				needsReauth.forEach((account) => {
-					log.warn(`  - ${account.name} (${account.provider})`);
+					log.warn(`  - ${account.accountName} (${account.provider})`);
 				});
 				log.warn(
 					"Run 'bun run cli --reauth-needed' to see details and get re-authentication commands.",

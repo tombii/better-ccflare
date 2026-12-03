@@ -90,6 +90,11 @@ export class OpenAICompatibleProvider extends BaseProvider {
 		// Use explicit undefined checks to handle empty strings correctly.
 		if (_accessToken !== undefined || apiKey !== undefined) {
 			newHeaders.delete("authorization");
+			// Anthropic client credentials/headers must not reach an
+			// OpenAI-compatible upstream when the provider authenticates.
+			newHeaders.delete("x-api-key");
+			newHeaders.delete("cookie");
+			newHeaders.delete("anthropic-beta");
 		}
 
 		// OpenAI uses Bearer token authentication with API key

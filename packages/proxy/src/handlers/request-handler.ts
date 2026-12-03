@@ -27,6 +27,9 @@ function stripInternalControlHeaders(headers: Headers): void {
 	headers.delete("x-better-ccflare-prompt-cache-breakpoint");
 	headers.delete("x-better-ccflare-codex-path");
 	headers.delete("x-better-ccflare-codex-transport");
+	headers.delete("x-better-ccflare-bypass-session");
+	headers.delete("x-better-ccflare-account-id");
+	headers.delete("x-better-ccflare-skip-cache");
 }
 
 /**

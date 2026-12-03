@@ -796,4 +796,38 @@ describe("SessionDrainSoonestStrategy", () => {
 		expect(resetCall?.timestamp).toBe(requestStartedAt);
 		expect(account.session_start).toBe(requestStartedAt);
 	});
+
+	it("does not trust a client-set bypass-session header in meta", () => {
+		const now = Date.now();
+		const account = makeAccount({
+			id: "forged-bypass",
+			name: "forged-bypass",
+			session_start: now - 6 * 60 * 60 * 1000, // expired
+			session_request_count: 3,
+		});
+
+		strategy.select([account], {
+			...meta,
+			headers: new Headers({ "x-better-ccflare-bypass-session": "true" }),
+		});
+
+		expect(mockStore.getResetCall(account.id)).toBeDefined();
+	});
+
+	it("skips the session reset when bypassSession is passed explicitly", () => {
+		const now = Date.now();
+		const sessionStart = now - 6 * 60 * 60 * 1000;
+		const account = makeAccount({
+			id: "explicit-bypass",
+			name: "explicit-bypass",
+			session_start: sessionStart,
+			session_request_count: 3,
+		});
+
+		strategy.select([account], meta, true);
+
+		expect(mockStore.getResetCall(account.id)).toBeUndefined();
+		expect(account.session_start).toBe(sessionStart);
+		expect(account.session_request_count).toBe(3);
+	});
 });

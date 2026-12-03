@@ -187,6 +187,35 @@ describe("OpenAICompatibleProvider", () => {
 			expect(prepared.get("authorization")).toBe("Bearer client-own-key");
 		});
 
+		it("SECURITY: should strip client x-api-key, cookie and anthropic-beta when credentials are configured", () => {
+			const headers = new Headers({
+				"x-api-key": "client-anthropic-key",
+				cookie: "session=client-cookie",
+				"anthropic-beta": "extended-cache-ttl-2025-04-11",
+				"anthropic-version": "2023-06-01",
+			});
+
+			const prepared = provider.prepareHeaders(
+				headers,
+				undefined,
+				"provider-api-key",
+			);
+
+			expect(prepared.get("authorization")).toBe("Bearer provider-api-key");
+			expect(prepared.get("x-api-key")).toBeNull();
+			expect(prepared.get("cookie")).toBeNull();
+			expect(prepared.get("anthropic-beta")).toBeNull();
+			expect(prepared.get("anthropic-version")).toBeNull();
+		});
+
+		it("SECURITY: should preserve client x-api-key in passthrough mode (no credentials)", () => {
+			const headers = new Headers({ "x-api-key": "client-anthropic-key" });
+
+			const prepared = provider.prepareHeaders(headers, undefined, undefined);
+
+			expect(prepared.get("x-api-key")).toBe("client-anthropic-key");
+		});
+
 		it("SECURITY: should sanitize client auth even with empty string credentials", () => {
 			const headers = new Headers();
 			headers.set("authorization", "Bearer client-secret-token");

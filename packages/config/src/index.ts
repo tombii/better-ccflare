@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	renameSync,
+	writeFileSync,
+} from "node:fs";
 import { dirname } from "node:path";
 import {
 	DEFAULT_AGENT_MODEL,
@@ -344,6 +350,10 @@ function validateDatabaseConfig(
 export class Config extends EventEmitter {
 	private configPath: string;
 	private data: ConfigData = {};
+	// Set when an unreadable config could not be preserved: writing would
+	// overwrite the only copy, so refuse until the operator fixes it.
+	private writesDisabled = false;
+	private writesDisabledLogged = false;
 
 	constructor(configPath?: string) {
 		super();
@@ -357,10 +367,16 @@ export class Config extends EventEmitter {
 
 	private loadConfig(): void {
 		if (existsSync(this.configPath)) {
+			let content: string | null = null;
 			try {
-				const content = readFileSync(this.configPath, "utf8");
+				content = readFileSync(this.configPath, "utf8");
 				this.data = JSON.parse(content) as ConfigData;
 			} catch (error) {
+				// Preserve the unreadable file: the next save() serialises the whole
+				// in-memory object, so booting on {} would erase every real setting.
+				if (!this.preserveCorruptConfigFile(content)) {
+					this.writesDisabled = true;
+				}
 				log.error(`Failed to parse config file: ${error}`);
 				this.data = {};
 			}
@@ -377,7 +393,40 @@ export class Config extends EventEmitter {
 		}
 	}
 
+	/**
+	 * Rename an unreadable config file aside so the next write cannot erase it.
+	 * Returns false when that failed, in which case the caller must refuse to
+	 * write. `content` is the unreadable file's text, or null if it could not
+	 * even be read.
+	 */
+	protected preserveCorruptConfigFile(content: string | null): boolean {
+		const corruptPath = `${this.configPath}.corrupt-${Date.now()}`;
+		try {
+			renameSync(this.configPath, corruptPath);
+			log.error(
+				`Failed to parse config file; preserved it as ${corruptPath}${
+					content === null ? " (file was unreadable)" : ""
+				}`,
+			);
+			return true;
+		} catch (renameError) {
+			log.error(
+				`Failed to parse config file and could not preserve it: ${renameError}`,
+			);
+			return false;
+		}
+	}
+
 	private saveConfig(): void {
+		if (this.writesDisabled) {
+			if (!this.writesDisabledLogged) {
+				log.error(
+					`Refusing to write config file: an unreadable config at ${this.configPath} could not be preserved, and writing would overwrite it. Fix or remove the file, then restart.`,
+				);
+				this.writesDisabledLogged = true;
+			}
+			return;
+		}
 		try {
 			const content = JSON.stringify(this.data, null, 2);
 			writeFileSync(this.configPath, content, "utf8");
