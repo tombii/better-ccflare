@@ -371,12 +371,20 @@ export function createSlotAddHandler(dbOps: DatabaseOperations) {
 export function createSlotUpdateHandler(dbOps: DatabaseOperations) {
 	return async (
 		req: Request,
-		_comboId: string,
+		comboId: string,
 		slotId: string,
 	): Promise<Response> => {
 		try {
 			const body = await req.json();
 			const { model, enabled } = body;
+
+			// updateComboSlot resolves the slot globally, so the combo id in the
+			// URL must be checked here or a slot from another combo is accepted.
+			const slots = await dbOps.getComboSlots(comboId);
+			const slot = slots.find((s) => s.id === slotId);
+			if (!slot) {
+				return errorResponse(NotFound("Combo slot not found"));
+			}
 
 			const fields: Partial<{
 				model: string;
@@ -393,24 +401,13 @@ export function createSlotUpdateHandler(dbOps: DatabaseOperations) {
 				// Same rule as the POST, now for whoever clears a slot that already
 				// exists: without it, the validation could be bypassed in two steps.
 				if (fields.model.length === 0) {
-					const slots = await dbOps.getComboSlots(_comboId);
-					const slot = slots.find((s) => s.id === slotId);
-					// A slot id that this combo does not own must not silently skip
-					// the check: updateComboSlot resolves the slot globally, so a
-					// mismatched combo id in the path would let an incompatible slot
-					// become passthrough.
-					if (!slot) {
-						return errorResponse(NotFound("Combo slot not found"));
-					}
-					{
-						const account = await dbOps.getAccount(slot.account_id);
-						if (account && !allowsClientModel(account.provider)) {
-							return errorResponse(
-								BadRequest(
-									`model is required for provider "${account.provider}": only accounts that serve Claude model ids can forward the client model unchanged`,
-								),
-							);
-						}
+					const account = await dbOps.getAccount(slot.account_id);
+					if (account && !allowsClientModel(account.provider)) {
+						return errorResponse(
+							BadRequest(
+								`model is required for provider "${account.provider}": only accounts that serve Claude model ids can forward the client model unchanged`,
+							),
+						);
 					}
 				}
 			}
@@ -461,8 +458,15 @@ export function createSlotUpdateHandler(dbOps: DatabaseOperations) {
  * DELETE /api/combos/:id/slots/:slotId — Remove a slot from a combo
  */
 export function createSlotRemoveHandler(dbOps: DatabaseOperations) {
-	return async (_comboId: string, slotId: string): Promise<Response> => {
+	return async (comboId: string, slotId: string): Promise<Response> => {
 		try {
+			// removeComboSlot resolves the slot globally, so the combo id in the URL
+			// must be checked here or a slot from another combo is deleted.
+			const slots = await dbOps.getComboSlots(comboId);
+			if (!slots.some((s) => s.id === slotId)) {
+				return errorResponse(NotFound("Combo slot not found"));
+			}
+
 			const removedAccountId = await dbOps.removeComboSlot(slotId);
 			// See the delete handler above: the slot's pin is gone, so what was
 			// learned through it describes routing that no longer exists. Scoped to

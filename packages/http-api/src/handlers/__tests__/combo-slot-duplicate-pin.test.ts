@@ -43,7 +43,17 @@ function makeDbOps(thrown: unknown) {
 				name: "acc",
 				provider: "anthropic",
 			}),
-			getComboSlots: async (): Promise<Slot[]> => [],
+			// Owned by combo-1 so the update reaches the unique-constraint path.
+			getComboSlots: async (): Promise<Slot[]> => [
+				{
+					id: "slot-1",
+					combo_id: "combo-1",
+					account_id: "acc-1",
+					model: "old-pin",
+					priority: 0,
+					enabled: true,
+				},
+			],
 			addComboSlot: async () => {
 				added.push(1);
 				throw thrown;

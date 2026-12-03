@@ -226,7 +226,7 @@ describe("removing a combo slot", () => {
 			"slot-gone",
 		);
 
-		expect(res.status).toBe(200);
+		expect(res.status).toBe(404);
 		expect(db.removed).toEqual([]);
 		expect(isVisionUnsupported("acc-1", "old-pin")).toBe(true);
 	});
