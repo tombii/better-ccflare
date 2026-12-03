@@ -51,6 +51,28 @@ describe("corrupt config file", () => {
 		});
 	});
 
+	it("refuses to overwrite the original when preservation fails", () => {
+		const corruptContent = '{"lb_strategy": "cost", "broken":';
+		writeFileSync(configPath, corruptContent, "utf8");
+
+		// Simulates a writable single-file bind mount, where renameSync fails.
+		class UnpreservableConfig extends Config {
+			protected override preserveCorruptConfigFile(
+				_content: string | null,
+			): boolean {
+				return false;
+			}
+		}
+
+		const config = new UnpreservableConfig(configPath);
+		expect(config.get("lb_strategy")).toBeUndefined();
+
+		// In-memory state still works, but the file on disk is left untouched.
+		config.set("lb_strategy", "round-robin");
+		expect(config.get("lb_strategy")).toBe("round-robin");
+		expect(readFileSync(configPath, "utf8")).toBe(corruptContent);
+	});
+
 	it("preserves it when the first access is a get() with a default", () => {
 		const corruptContent = "not json at all";
 		writeFileSync(configPath, corruptContent, "utf8");
