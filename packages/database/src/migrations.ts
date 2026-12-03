@@ -2420,7 +2420,9 @@ export function runMigrations(db: Database, dbPath?: string): void {
 		// exact retained count. Older accounts only lose the one increment's worth
 		// of provable double counting; pre-retention history is unknowable and is
 		// left intact. `session_request_count` self-heals within a 5h session and
-		// is deliberately untouched.
+		// is deliberately untouched. `--reset-stats` zeroes `request_count` but
+		// keeps `total_requests` as the lifetime value; a `request_count` below
+		// `total_requests` is therefore a reset marker and is preserved.
 		const recountClaim = db
 			.prepare(
 				"INSERT OR IGNORE INTO schema_migrations (id, applied_at) VALUES (?, ?)",
@@ -2431,6 +2433,7 @@ export function runMigrations(db: Database, dbPath?: string): void {
 				.prepare(`
 					UPDATE accounts
 					SET request_count = CASE
+							WHEN accounts.request_count < accounts.total_requests THEN accounts.request_count
 							WHEN c.oldest_row <= accounts.created_at + 86400000 THEN c.retained
 							ELSE MAX(accounts.request_count - c.retained, 0)
 						END,

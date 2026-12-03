@@ -2386,7 +2386,9 @@ export async function runMigrationsPg(adapter: BunSqlAdapter): Promise<void> {
 	// One-time correction for counters inflated by the duplicate
 	// `updateAccountUsage` call (see the SQLite migration of the same id).
 	// Complete-rows accounts get the exact retained count; older accounts lose
-	// only the one increment's worth of provable double counting.
+	// only the one increment's worth of provable double counting. A
+	// `request_count` below `total_requests` is a `--reset-stats` marker and is
+	// preserved.
 	//
 	// The claim and the UPDATE are ONE statement so they commit or roll back
 	// together. `adapter.transaction()` cannot provide that — it runs statements
@@ -2405,6 +2407,7 @@ export async function runMigrationsPg(adapter: BunSqlAdapter): Promise<void> {
 		), corrected AS (
 			UPDATE accounts
 			SET request_count = CASE
+					WHEN accounts.request_count < accounts.total_requests THEN accounts.request_count
 					WHEN c.oldest_row <= accounts.created_at + 86400000 THEN c.retained
 					ELSE GREATEST(accounts.request_count - c.retained, 0)
 				END,

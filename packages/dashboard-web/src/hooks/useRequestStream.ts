@@ -97,6 +97,16 @@ export function shouldReconnectOnHeartbeat(readyState: number): boolean {
 	return readyState === ES_CLOSED;
 }
 
+export function isTimestampInRange(
+	ts: number,
+	from?: number,
+	to?: number,
+): boolean {
+	if (from !== undefined && ts < from) return false;
+	if (to !== undefined && ts > to) return false;
+	return true;
+}
+
 function pruneDetailsMap(
 	map: Map<string, RequestResponse>,
 	requests: RequestPayload[],
@@ -161,6 +171,15 @@ export function useRequestStream(limit = 200, from?: number, to?: number) {
 							agentAttributionSource?: AgentAttributionSource | null;
 					  }
 					| { type: "summary"; payload: RequestResponse };
+
+				// Live events are always "now"; in a filtered (from/to) view they
+				// fall outside the range. Reject them before the prepend+trim, which
+				// would otherwise evict a matching historical row.
+				const ts =
+					evt.type === "start"
+						? evt.timestamp
+						: Date.parse(evt.payload.timestamp);
+				if (!isTimestampInRange(ts, from, to)) return;
 
 				requestsSseSeq++;
 				queryClient.setQueryData(

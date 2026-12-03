@@ -339,7 +339,9 @@ export const useRequests = (limit: number, from?: number, to?: number) => {
 				requestsSummary.map(summaryToPlaceholder);
 			return { requests, detailsMap };
 		},
-		staleTime: Infinity, // Consider data fresh until manually refetched
+		// Per-range caches are not kept live by SSE (it only updates the active
+		// key), so a reactivated range must refetch rather than reuse a snapshot.
+		staleTime: 0,
 		gcTime: 10 * 60 * 1000, // Keep in cache for 10 minutes
 		// SSE is the source of live updates; the stream reconnects indefinitely
 		// and refetches on reconnect, tab visibility and coming back online

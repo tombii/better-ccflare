@@ -122,6 +122,18 @@ describe("recount_account_requests_v1", () => {
 			totalRequests: 500,
 			sessionRequestCount: 77,
 		});
+
+		// (e) Stats were reset (`request_count` zeroed, `total_requests` kept as
+		// the lifetime value), then 10 requests landed. The recount must keep
+		// the post-reset count of 10, not restore the lifetime total.
+		insertAccount(db, {
+			id: "reset",
+			createdAt: now - 10 * DAY,
+			requestCount: 10,
+			totalRequests: 200,
+			sessionRequestCount: 77,
+		});
+		insertRequests(db, "reset", now - 9 * DAY, 100);
 	});
 
 	afterEach(() => {
@@ -148,6 +160,12 @@ describe("recount_account_requests_v1", () => {
 				id: "older",
 				request_count: 260,
 				total_requests: 260,
+				session_request_count: 77,
+			},
+			{
+				id: "reset",
+				request_count: 10,
+				total_requests: 100,
 				session_request_count: 77,
 			},
 			{
