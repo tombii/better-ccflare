@@ -463,9 +463,22 @@ Legend:
 }
 
 /**
+ * Expand `--flag=value` into `--flag value` so every value-taking flag accepts
+ * the equals form. Split on the first `=` only; values may contain `=`.
+ */
+function normalizeEqualsSyntax(args: string[]): string[] {
+	return args.flatMap((arg) => {
+		if (!arg.startsWith("--")) return [arg];
+		const eq = arg.indexOf("=");
+		return eq === -1 ? [arg] : [arg.slice(0, eq), arg.slice(eq + 1)];
+	});
+}
+
+/**
  * Parse command line arguments
  */
-function parseArgs(args: string[]): ParsedArgs {
+export function parseArgs(args: string[]): ParsedArgs {
+	args = normalizeEqualsSyntax(args);
 	if (
 		args.includes("--cost-tracking") &&
 		(args.length > 2 || args[0] !== "--cost-tracking")
@@ -972,6 +985,14 @@ function parseArgs(args: string[]): ParsedArgs {
 			case "--show-config":
 				parsed.showConfig = true;
 				break;
+			default:
+				// Positional args are ignored (they belong to a preceding flag);
+				// a flag nobody handles must not fall through to "start server".
+				if (arg.startsWith("-")) {
+					console.error(`❌ Unknown option: ${arg}`);
+					console.error("Run 'better-ccflare --help' for usage.");
+					fastExit(1);
+				}
 		}
 	}
 
@@ -1761,11 +1782,13 @@ Examples:
 	await new Promise(() => {});
 }
 
-// Run main and handle errors
-main().catch(async (error) => {
-	console.error("Error:", error.message);
-	await exitGracefully(1);
-});
+// Run main and handle errors (only when executed, not when imported by tests)
+if (import.meta.main) {
+	main().catch(async (error) => {
+		console.error("Error:", error.message);
+		await exitGracefully(1);
+	});
+}
 
 // Handle process termination. When the server is running it owns shutdown
 // (see serverOwnsShutdown); these handlers cover short-lived CLI commands.
