@@ -187,16 +187,15 @@ export function checkAllAccountsHealth(accounts: Account[]): TokenHealthReport {
 }
 
 /**
- * Get OAuth accounts that need re-authentication
+ * Get OAuth accounts that need re-authentication.
+ * Returns health entries (never the account rows), so callers cannot leak
+ * credentials such as api_key/refresh_token/access_token.
  */
-export function getAccountsNeedingReauth(accounts: Account[]): Account[] {
+export function getAccountsNeedingReauth(
+	accounts: Account[],
+): TokenHealthStatus[] {
 	const healthReport = checkAllAccountsHealth(accounts);
-	return accounts.filter((account) => {
-		const health = healthReport.accounts.find(
-			(h) => h.accountId === account.id,
-		);
-		return health?.requiresReauth;
-	});
+	return healthReport.accounts.filter((health) => health.requiresReauth);
 }
 
 /**
