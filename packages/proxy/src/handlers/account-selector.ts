@@ -686,7 +686,7 @@ export async function getOrderedAccounts(
 			});
 		}
 		return {
-			ordered: ctx.strategy.select(permitted, meta),
+			ordered: ctx.strategy.select(permitted, meta, isVerifiedInternalProbe),
 			all: allAccounts,
 		};
 	} catch (error) {

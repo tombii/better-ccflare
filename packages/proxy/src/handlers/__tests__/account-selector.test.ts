@@ -994,6 +994,32 @@ describe("getOrderedAccounts — usage-cap bypass requires a verified probe", ()
 		const { ordered } = await getOrderedAccounts(meta, makeOrderedCtx());
 		expect(ordered.map((a) => a.id)).toEqual([CAPPED_ID, ROUTABLE_ID]);
 	});
+
+	it("passes bypassSession=true only for a verified internal probe", async () => {
+		const select = mock(
+			(_accounts: Account[], _meta: RequestMeta, _bypass?: boolean) =>
+				[] as Account[],
+		);
+		const ctx = {
+			...makeOrderedCtx(),
+			strategy: { select },
+		} as unknown as ProxyContext;
+
+		await getOrderedAccounts(
+			makeRequestMeta({ headers: verifiedProbeHeaders(CAPPED_ID) }),
+			ctx,
+		);
+		expect(select.mock.calls[0]?.[2]).toBe(true);
+
+		select.mockClear();
+		await getOrderedAccounts(
+			makeRequestMeta({
+				headers: new Headers({ "x-better-ccflare-bypass-session": "true" }),
+			}),
+			ctx,
+		);
+		expect(select.mock.calls[0]?.[2]).toBe(false);
+	});
 });
 
 // ── selectAccountsForRequest — paused account handling ───────────────────────

@@ -128,8 +128,14 @@ export interface LoadBalancingStrategy {
 	 * Return a filtered & ordered list of candidate accounts.
 	 * Accounts that are rate-limited should be filtered out.
 	 * The first account in the list should be tried first.
+	 * `bypassSession` is set only after the caller has verified an internal
+	 * probe (never from the client-settable bypass header).
 	 */
-	select(accounts: Account[], meta: RequestMeta): Account[];
+	select(
+		accounts: Account[],
+		meta: RequestMeta,
+		bypassSession?: boolean,
+	): Account[];
 
 	/**
 	 * Side-effect-free preview: return the ID of the account that would

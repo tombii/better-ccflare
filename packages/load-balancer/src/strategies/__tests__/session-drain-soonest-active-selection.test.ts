@@ -541,7 +541,37 @@ describe("SessionDrainSoonestStrategy — strict ranking mode (A11)", () => {
 		expect(strategy.select([higherUtil, lowerUtil], meta)[0].id).toBe("acc-z");
 	});
 
-	it("the bypass header keeps strict ranking but suppresses the session mutation", () => {
+	it("a forged bypass-session header does not suppress the session mutation", () => {
+		const now = Date.now();
+		const agedOut = makeAccount({
+			id: "aged-out",
+			name: "aged-out",
+			session_start: now - 6 * HOUR, // expired
+		});
+		const activeLater = makeAccount({
+			id: "active-later",
+			name: "active-later",
+			session_start: now - 10 * 60 * 1000,
+		});
+		store.setWeeklyReset("aged-out", now + 1 * DAY);
+		store.setWeeklyReset("active-later", now + 6 * DAY);
+
+		const resetCalls: string[] = [];
+		store.resetAccountSession = (accountId: string) => {
+			resetCalls.push(accountId);
+		};
+
+		const forgedMeta: RequestMeta = {
+			...meta,
+			headers: new Headers({ "x-better-ccflare-bypass-session": "true" }),
+		};
+		const result = strategy.select([activeLater, agedOut], forgedMeta);
+
+		expect(result[0].id).toBe("aged-out"); // ranking unchanged
+		expect(resetCalls).toContain("aged-out"); // session still reset
+	});
+
+	it("an explicit bypassSession argument keeps strict ranking but suppresses the session mutation", () => {
 		const now = Date.now();
 		const agedOut = makeAccount({
 			id: "aged-out",
@@ -561,11 +591,7 @@ describe("SessionDrainSoonestStrategy — strict ranking mode (A11)", () => {
 			resetCalls.push(accountId);
 		};
 
-		const bypassMeta: RequestMeta = {
-			...meta,
-			headers: new Headers({ "x-better-ccflare-bypass-session": "true" }),
-		};
-		const result = strategy.select([activeLater, agedOut], bypassMeta);
+		const result = strategy.select([activeLater, agedOut], meta, true);
 
 		expect(result[0].id).toBe("aged-out"); // ranking unchanged
 		expect(resetCalls).toEqual([]); // no session mutation

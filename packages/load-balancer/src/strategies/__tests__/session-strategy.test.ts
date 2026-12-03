@@ -229,6 +229,38 @@ describe("SessionStrategy", () => {
 		expect(account.session_request_count).toBe(0);
 	});
 
+	it("does not trust a client-set bypass-session header in meta", () => {
+		const sessionStart = Date.now() - 6 * 60 * 60 * 1000;
+		const account = makeAccount({
+			id: "test-account-forged-bypass",
+			session_start: sessionStart, // beyond 5h → expired
+			session_request_count: 3,
+		});
+		const forgedMeta: RequestMeta = {
+			...meta,
+			headers: new Headers({ "x-better-ccflare-bypass-session": "true" }),
+		};
+
+		strategy.select([account], forgedMeta);
+
+		expect(mockStore.getResetCall(account.id)).toBeDefined();
+	});
+
+	it("skips the session reset when bypassSession is passed explicitly", () => {
+		const sessionStart = Date.now() - 6 * 60 * 60 * 1000;
+		const account = makeAccount({
+			id: "test-account-explicit-bypass",
+			session_start: sessionStart, // beyond 5h → expired
+			session_request_count: 3,
+		});
+
+		strategy.select([account], meta, true);
+
+		expect(mockStore.getResetCall(account.id)).toBeUndefined();
+		expect(account.session_start).toBe(sessionStart);
+		expect(account.session_request_count).toBe(3);
+	});
+
 	it("should reset session when fixed duration expired for zai accounts (zai has session tracking)", () => {
 		const sessionStart = Date.now() - 6 * 60 * 60 * 1000;
 		const account = makeAccount({
