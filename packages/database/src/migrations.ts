@@ -2393,13 +2393,34 @@ export function runMigrations(db: Database, dbPath?: string): void {
 		}
 	});
 
-	// Execute the migration transaction
+	// SQLite's documented table-rebuild procedure. The accounts rebuilds DROP
+	// the table, and with FK enforcement on that implicit DELETE cascades into
+	// combo_slots (account_id ON DELETE CASCADE), wiping every slot.
+	// `PRAGMA foreign_keys` is a no-op inside a transaction, so it must be
+	// toggled outside the one migrationTx opens. Enforcement is restored in
+	// `finally` even when the migration throws.
+	const foreignKeysEnabled =
+		(db.query("PRAGMA foreign_keys").get() as { foreign_keys: number })
+			.foreign_keys === 1;
+	if (foreignKeysEnabled) db.run("PRAGMA foreign_keys = OFF");
 	try {
 		migrationTx();
 		log.info("All database migrations completed successfully");
+		if (foreignKeysEnabled) {
+			const violations = db.query("PRAGMA foreign_key_check").all() as Array<
+				Record<string, unknown>
+			>;
+			if (violations.length > 0) {
+				log.error(
+					`Database migration left ${violations.length} foreign key violation(s): ${JSON.stringify(violations.slice(0, 5))}`,
+				);
+			}
+		}
 	} catch (error) {
 		log.error(`Database migration failed: ${(error as Error).message}`);
 		throw error; // Re-throw to allow calling code to handle the failure
+	} finally {
+		if (foreignKeysEnabled) db.run("PRAGMA foreign_keys = ON");
 	}
 }
 
