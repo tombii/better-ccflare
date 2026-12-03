@@ -256,6 +256,10 @@ describe("alert config settings", () => {
 				expect(s.get()).toBe(s.initial);
 				expect(Number.isFinite(s.get())).toBe(true);
 
+				s.set(Number.NEGATIVE_INFINITY);
+				expect(s.get()).toBe(s.initial);
+				expect(Number.isFinite(s.get())).toBe(true);
+
 				s.set(s.valid);
 				expect(s.get()).toBe(s.valid);
 			}
