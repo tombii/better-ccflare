@@ -287,6 +287,7 @@ export function ensureSchema(db: Database): void {
 		CREATE TABLE IF NOT EXISTS oauth_sessions (
 			id TEXT PRIMARY KEY,
 			account_name TEXT NOT NULL,
+			account_id TEXT,
 			verifier TEXT NOT NULL,
 			mode TEXT NOT NULL,
 			custom_endpoint TEXT,
@@ -1577,6 +1578,12 @@ export function runMigrations(db: Database, dbPath?: string): void {
 			log.info("Added priority column to oauth_sessions table");
 		}
 
+		// Add account_id column to oauth_sessions if it doesn't exist
+		if (!initialOauthSessionsColumnNames.includes("account_id")) {
+			db.prepare("ALTER TABLE oauth_sessions ADD COLUMN account_id TEXT").run();
+			log.info("Added account_id column to oauth_sessions table");
+		}
+
 		// Add model column if it doesn't exist
 		if (!requestsColumnNames.includes("model")) {
 			db.prepare("ALTER TABLE requests ADD COLUMN model TEXT").run();
@@ -2065,6 +2072,7 @@ export function runMigrations(db: Database, dbPath?: string): void {
 				CREATE TABLE oauth_sessions_new (
 					id TEXT PRIMARY KEY,
 					account_name TEXT NOT NULL,
+					account_id TEXT,
 					verifier TEXT NOT NULL,
 					mode TEXT NOT NULL,
 					custom_endpoint TEXT,
@@ -2075,8 +2083,8 @@ export function runMigrations(db: Database, dbPath?: string): void {
 			`).run();
 
 			db.prepare(`
-				INSERT INTO oauth_sessions_new (id, account_name, verifier, mode, custom_endpoint, priority, created_at, expires_at)
-				SELECT id, account_name, verifier, mode, custom_endpoint, priority, created_at, expires_at
+				INSERT INTO oauth_sessions_new (id, account_name, account_id, verifier, mode, custom_endpoint, priority, created_at, expires_at)
+				SELECT id, account_name, account_id, verifier, mode, custom_endpoint, priority, created_at, expires_at
 				FROM oauth_sessions
 			`).run();
 

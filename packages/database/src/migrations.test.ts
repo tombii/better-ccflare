@@ -149,6 +149,7 @@ describe("Database Migrations - Tier Column Removal", () => {
       CREATE TABLE oauth_sessions (
         id TEXT PRIMARY KEY,
         account_name TEXT NOT NULL,
+        account_id TEXT,
         verifier TEXT NOT NULL,
         mode TEXT NOT NULL,
         created_at INTEGER NOT NULL,
@@ -159,11 +160,12 @@ describe("Database Migrations - Tier Column Removal", () => {
 
 		// Insert test data with tier
 		db.prepare(`
-      INSERT INTO oauth_sessions (id, account_name, verifier, mode, created_at, expires_at, tier)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO oauth_sessions (id, account_name, account_id, verifier, mode, created_at, expires_at, tier)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
 			"session-id",
 			"test-account",
+			"test-account-id",
 			"test-verifier",
 			"claude-oauth",
 			Date.now(),
@@ -188,16 +190,18 @@ describe("Database Migrations - Tier Column Removal", () => {
 		// Verify that data was preserved (except the removed column)
 		const session = db
 			.prepare(
-				"SELECT id, account_name, verifier, mode FROM oauth_sessions WHERE id = ?",
+				"SELECT id, account_name, account_id, verifier, mode FROM oauth_sessions WHERE id = ?",
 			)
 			.get("session-id") as {
 			id: string;
 			account_name: string;
+			account_id: string | null;
 			verifier: string;
 			mode: string;
 		};
 		expect(session.id).toBe("session-id");
 		expect(session.account_name).toBe("test-account");
+		expect(session.account_id).toBe("test-account-id");
 		expect(session.verifier).toBe("test-verifier");
 		expect(session.mode).toBe("claude-oauth");
 	});

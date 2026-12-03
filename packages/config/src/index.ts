@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	readFileSync,
@@ -367,6 +368,14 @@ export class Config extends EventEmitter {
 
 	private loadConfig(): void {
 		if (existsSync(this.configPath)) {
+			// The config holds local_control_secret and provider credentials.
+			// Tighten pre-existing files; chmod is a no-op on some platforms.
+			try {
+				chmodSync(this.configPath, 0o600);
+			} catch (error) {
+				log.debug(`Could not restrict config file permissions: ${error}`);
+			}
+
 			let content: string | null = null;
 			try {
 				content = readFileSync(this.configPath, "utf8");
@@ -383,7 +392,7 @@ export class Config extends EventEmitter {
 		} else {
 			// Create config directory if it doesn't exist
 			const dir = dirname(this.configPath);
-			mkdirSync(dir, { recursive: true });
+			mkdirSync(dir, { recursive: true, mode: 0o700 });
 
 			// Initialize with default config
 			this.data = {
@@ -429,7 +438,12 @@ export class Config extends EventEmitter {
 		}
 		try {
 			const content = JSON.stringify(this.data, null, 2);
-			writeFileSync(this.configPath, content, "utf8");
+			// Create mode only; the config holds local_control_secret, and
+			// loadConfig chmods pre-existing files.
+			writeFileSync(this.configPath, content, {
+				encoding: "utf8",
+				mode: 0o600,
+			});
 		} catch (error) {
 			log.error(`Failed to save config file: ${error}`);
 		}

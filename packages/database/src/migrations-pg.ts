@@ -217,6 +217,7 @@ export async function ensureSchemaPg(adapter: BunSqlAdapter): Promise<void> {
 		CREATE TABLE IF NOT EXISTS oauth_sessions (
 			id TEXT PRIMARY KEY,
 			account_name TEXT NOT NULL,
+			account_id TEXT,
 			verifier TEXT NOT NULL,
 			mode TEXT NOT NULL,
 			custom_endpoint TEXT,
@@ -1606,6 +1607,11 @@ export async function runMigrationsPg(adapter: BunSqlAdapter): Promise<void> {
 			column: "priority",
 			definition:
 				"ALTER TABLE oauth_sessions ADD COLUMN priority INTEGER NOT NULL DEFAULT 0",
+		},
+		{
+			table: "oauth_sessions",
+			column: "account_id",
+			definition: "ALTER TABLE oauth_sessions ADD COLUMN account_id TEXT",
 		},
 	];
 
