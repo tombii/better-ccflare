@@ -1,6 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import type { Account } from "@better-ccflare/types";
-import type { ProxyContext } from "../proxy-types";
+import {
+	INTERNAL_PROBE_SECRET_HEADER,
+	type ProxyContext,
+} from "../proxy-types";
 import {
 	handleRateLimitResponse,
 	processProxyResponse,
@@ -566,5 +569,91 @@ describe("processProxyResponse — in-memory cooldown mutation", () => {
 
 		// No mutation needed — already null
 		expect(account.rate_limited_until).toBeNull();
+	});
+});
+
+describe("processProxyResponse — session bypass requires a verified probe", () => {
+	const PROBE_SECRET = "probe-secret";
+
+	function makeSessionCtx() {
+		const usageCalls: Array<{ accountId: string; startedAt?: number }> = [];
+		const sqlWrites: string[] = [];
+		const ctx = {
+			provider: {
+				name: "anthropic",
+				isStreamingResponse: () => false,
+				parseRateLimit: () => ({ isRateLimited: false }),
+				parseUsage: undefined,
+				extractUsageInfo: undefined,
+			},
+			dbOps: {
+				updateAccountUsage: (accountId: string, startedAt?: number) => {
+					usageCalls.push({ accountId, startedAt });
+				},
+				updateAccountRateLimitMeta: async () => {},
+				resetConsecutiveRateLimits: async () => {},
+				getAdapter: () => ({
+					get: async () => ({ rate_limited_until: null }),
+					run: async (sql: string) => {
+						sqlWrites.push(sql);
+					},
+				}),
+				updateRequestUsage: async () => {},
+			},
+			asyncWriter: {
+				enqueue: (job: () => void | Promise<void>) => {
+					void job();
+				},
+			},
+			internalProbeSecret: PROBE_SECRET,
+		} as unknown as ProxyContext;
+		return { ctx, usageCalls, sqlWrites };
+	}
+
+	function okResponse(): Response {
+		return new Response("{}", {
+			status: 200,
+			headers: { "content-type": "application/json" },
+		});
+	}
+
+	const counterSql = (sql: string) =>
+		sql.includes("request_count = request_count + 1");
+
+	it("increments session fields for a bare bypass-session header", async () => {
+		const { ctx, usageCalls, sqlWrites } = makeSessionCtx();
+		const headers = new Headers({
+			"x-better-ccflare-bypass-session": "true",
+		});
+
+		await processProxyResponse(okResponse(), makeAccount(), ctx, "req-1", {
+			path: "/v1/messages",
+			headers,
+			timestamp: Date.now(),
+		});
+
+		// An ordinary client header must not skip session tracking.
+		expect(usageCalls).toEqual([
+			{ accountId: "acct-1", startedAt: expect.any(Number) },
+		]);
+		expect(sqlWrites.some(counterSql)).toBe(false);
+	});
+
+	it("takes the bypass branch for a correctly signed internal probe", async () => {
+		const { ctx, usageCalls, sqlWrites } = makeSessionCtx();
+		const headers = new Headers({
+			"x-better-ccflare-bypass-session": "true",
+			"x-better-ccflare-auto-refresh": "true",
+			[INTERNAL_PROBE_SECRET_HEADER]: PROBE_SECRET,
+		});
+
+		await processProxyResponse(okResponse(), makeAccount(), ctx, "req-1", {
+			path: "/v1/messages",
+			headers,
+			timestamp: Date.now(),
+		});
+
+		expect(usageCalls).toEqual([]);
+		expect(sqlWrites.some(counterSql)).toBe(true);
 	});
 });

@@ -548,6 +548,10 @@ export async function processProxyResponse(
 	// synthetic replays carry it, so it cannot be confused for a real
 	// user-driven request.
 	const isKeepalive = isInternalProbe(requestMeta?.headers, ctx, "keepalive");
+	// Session bypass is a privileged action: the keepalive/auto-refresh
+	// schedulers carry the process-local probe secret, but any client can set
+	// the bare `x-better-ccflare-bypass-session` marker.
+	const bypassSession = isInternalProbe(requestMeta?.headers, ctx);
 
 	if (rateLimitInfo.isRateLimited) {
 		// This response has already been classified upstream of us: the
@@ -575,8 +579,6 @@ export async function processProxyResponse(
 			log.warn(
 				`Account ${account.name}: upstream ${response.status} also carried rate-limit headers (status=${rateLimitInfo.statusHeader ?? "none"}) — keeping the server-error bench and forwarding the upstream response`,
 			);
-			const bypassSession =
-				requestMeta?.headers?.get("x-better-ccflare-bypass-session") === "true";
 			updateAccountMetadata(
 				account,
 				response,
@@ -615,8 +617,6 @@ export async function processProxyResponse(
 			applyRateLimitCooldown(account, { reason }, ctx);
 		}
 		// Also update metadata for rate-limited responses
-		const bypassSession =
-			requestMeta?.headers?.get("x-better-ccflare-bypass-session") === "true";
 		updateAccountMetadata(
 			account,
 			response,
@@ -632,8 +632,6 @@ export async function processProxyResponse(
 	const skipAccountMetadata = isSyntheticCountTokensRequest(ctx, requestMeta);
 	if (!skipAccountMetadata) {
 		// Update account metadata in background
-		const bypassSession =
-			requestMeta?.headers?.get("x-better-ccflare-bypass-session") === "true";
 		updateAccountMetadata(
 			account,
 			response,
