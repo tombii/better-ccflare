@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	renameSync,
+	writeFileSync,
+} from "node:fs";
 import { dirname } from "node:path";
 import {
 	DEFAULT_AGENT_MODEL,
@@ -361,7 +367,19 @@ export class Config extends EventEmitter {
 				const content = readFileSync(this.configPath, "utf8");
 				this.data = JSON.parse(content) as ConfigData;
 			} catch (error) {
-				log.error(`Failed to parse config file: ${error}`);
+				// Preserve the unreadable file: the next save() serialises the whole
+				// in-memory object, so booting on {} would erase every real setting.
+				const corruptPath = `${this.configPath}.corrupt-${Date.now()}`;
+				try {
+					renameSync(this.configPath, corruptPath);
+					log.error(
+						`Failed to parse config file; preserved it as ${corruptPath}: ${error}`,
+					);
+				} catch (renameError) {
+					log.error(
+						`Failed to parse config file and could not preserve it: ${renameError}`,
+					);
+				}
 				this.data = {};
 			}
 		} else {
