@@ -1219,9 +1219,14 @@ class API extends HttpClient {
 
 	async getRequestsSummary(
 		limit: number = API_LIMITS.requestsSummary,
+		from?: number,
+		to?: number,
 	): Promise<RequestSummary[]> {
 		const startTime = Date.now();
-		const url = `/api/requests?limit=${limit}`;
+		const params = new URLSearchParams({ limit: String(limit) });
+		if (from !== undefined) params.set("from", String(from));
+		if (to !== undefined) params.set("to", String(to));
+		const url = `/api/requests?${params.toString()}`;
 
 		this.logger.debug(`→ GET ${url}`);
 

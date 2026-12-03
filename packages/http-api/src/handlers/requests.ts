@@ -58,7 +58,28 @@ export function createRequestsSummaryHandler(
 	db: BunSqlAdapter,
 	peakHoursState: PeakHoursLookup,
 ) {
-	return async (limit: number = 50): Promise<Response> => {
+	return async (
+		limit: number = 50,
+		from?: number,
+		to?: number,
+		offset = 0,
+	): Promise<Response> => {
+		// Invalid bounds are ignored rather than rejected: the dashboard sends
+		// them straight from date inputs, and a bad range must not 400 the list.
+		const conditions: string[] = [];
+		const params: number[] = [];
+		if (Number.isFinite(from)) {
+			conditions.push("r.timestamp >= ?");
+			params.push(from as number);
+		}
+		if (Number.isFinite(to)) {
+			conditions.push("r.timestamp <= ?");
+			params.push(to as number);
+		}
+		const safeOffset = Number.isInteger(offset) && offset > 0 ? offset : 0;
+		const where =
+			conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
 		const requests = await db.query<{
 			id: string;
 			timestamp: number;
@@ -106,10 +127,11 @@ export function createRequestsSummaryHandler(
 			SELECT r.*, a.name as account_name, a.provider as account_provider
 			FROM requests r
 			LEFT JOIN accounts a ON r.account_used = a.id
+			${where}
 			ORDER BY r.timestamp DESC
-			LIMIT ?
+			LIMIT ? OFFSET ?
 		`,
-			[limit],
+			[...params, limit, safeOffset],
 		);
 
 		const response: RequestResponse[] = requests.map((request) => ({

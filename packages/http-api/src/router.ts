@@ -437,7 +437,21 @@ export class APIRouter {
 					max: 1000,
 					integer: true,
 				}) || 50;
-			return requestsSummaryHandler(limit);
+			// Date bounds and offset are soft-validated: an unparseable value is
+			// ignored rather than 400ing the list (the dashboard sends raw input).
+			const epochMs = (raw: string | null): number | undefined => {
+				const n = Number(raw ?? "");
+				return raw !== null && raw !== "" && Number.isInteger(n)
+					? n
+					: undefined;
+			};
+			const offset = Number(url.searchParams.get("offset") ?? "0");
+			return requestsSummaryHandler(
+				limit,
+				epochMs(url.searchParams.get("from")),
+				epochMs(url.searchParams.get("to")),
+				Number.isInteger(offset) && offset > 0 ? offset : 0,
+			);
 		});
 		this.handlers.set("GET:/api/requests/detail", (_req, url) => {
 			const limitParam = url.searchParams.get("limit");

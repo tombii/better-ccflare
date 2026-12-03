@@ -352,6 +352,42 @@ describe("StatsRepository — bounded top models / account stats / api keys", ()
 		]);
 	});
 
+	it("getTopModels applies sinceMs when provided", async () => {
+		insertRequest(db, { id: "1", ts: 10, acct: null, model: "a" });
+		insertRequest(db, { id: "2", ts: 20, acct: null, model: "a" });
+		insertRequest(db, { id: "3", ts: 100, acct: null, model: "b" });
+		expect(await repo.getTopModels(5, 50)).toEqual([
+			{ model: "b", count: 1, percentage: 100 },
+		]);
+		// No sinceMs keeps lifetime semantics.
+		expect(await repo.getTopModels(5)).toEqual([
+			{ model: "a", count: 2, percentage: 66.67 },
+			{ model: "b", count: 1, percentage: 33.33 },
+		]);
+	});
+
+	it("getAccountStats applies sinceMs to counts and success rates", async () => {
+		insertAccount(db, "a1", "acct-one");
+		insertRequest(db, { id: "1", ts: 10, acct: "a1", success: true });
+		insertRequest(db, { id: "2", ts: 100, acct: "a1", success: false });
+		insertRequest(db, { id: "3", ts: 110, acct: "a1", success: true });
+		insertRequest(db, { id: "4", ts: 120, acct: null, success: true });
+		insertRequest(db, { id: "5", ts: 5, acct: null, success: false });
+		const windowed = await repo.getAccountStats(10, true, 50);
+		const one = windowed.find((r) => r.name === "acct-one");
+		expect(one?.requestCount).toBe(2);
+		expect(one?.successRate).toBe(50);
+		const none = windowed.find((r) => r.name === NO_ACCOUNT_ID);
+		expect(none?.requestCount).toBe(1);
+		expect(none?.successRate).toBe(100);
+		// No sinceMs keeps lifetime semantics.
+		const lifetime = await repo.getAccountStats(10, true);
+		expect(lifetime.find((r) => r.name === "acct-one")?.requestCount).toBe(3);
+		expect(lifetime.find((r) => r.name === NO_ACCOUNT_ID)?.requestCount).toBe(
+			2,
+		);
+	});
+
 	it("getAccountStats counts lifetime requests and success rates", async () => {
 		insertAccount(db, "a1", "acct-one");
 		insertRequest(db, { id: "1", ts: 10, acct: "a1", success: true });

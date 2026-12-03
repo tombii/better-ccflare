@@ -320,15 +320,15 @@ export const useAnomalyInsights = (timeRange: string) => {
 	});
 };
 
-export const useRequests = (limit: number, _refetchInterval?: number) => {
+export const useRequests = (limit: number, from?: number, to?: number) => {
 	return useQuery({
-		queryKey: queryKeys.requests(limit),
+		queryKey: queryKeys.requests(limit, from, to),
 		queryFn: async () => {
 			// Fetch only the summary endpoint - it has everything the list view needs.
 			// Full request/response bodies are lazy-loaded per row when needed
 			// (modal open, copy-as-JSON) via /api/requests/payload/:id.
 			const requestsSummary = await fetchStableSnapshot(
-				() => api.getRequestsSummary(limit),
+				() => api.getRequestsSummary(limit, from, to),
 				getRequestsSseSeq,
 				3,
 			);

@@ -110,11 +110,14 @@ export class StatsRepository {
 	 * Get account statistics with success rates
 	 * This consolidates the duplicated logic between cli-commands and http-api
 	 *
-	 * Counts are always lifetime (no time window).
+	 * @param sinceMs - Only include requests at/after this timestamp (ms since
+	 *   epoch). Omitted keeps lifetime semantics. The `includeUnauthenticated =
+	 *   false` branch reads the accounts' lifetime counters and cannot window.
 	 */
 	async getAccountStats(
 		limit = 10,
 		includeUnauthenticated = true,
+		sinceMs?: number,
 	): Promise<AccountStats[]> {
 		// Get account request counts
 		let accountStats: Array<{
@@ -125,6 +128,7 @@ export class StatsRepository {
 		}>;
 
 		if (includeUnauthenticated) {
+			const windowed = sinceMs !== undefined;
 			accountStats = await this.adapter.query<{
 				id: string;
 				name: string;
@@ -139,12 +143,13 @@ export class StatsRepository {
 					COALESCE(MAX(a.total_requests), 0) as "totalRequests"
 				FROM requests r
 				LEFT JOIN accounts a ON a.id = r.account_used
+				${windowed ? "WHERE r.timestamp >= ?" : ""}
 				GROUP BY 1, 2
 				HAVING COUNT(r.id) > 0
 				ORDER BY "requestCount" DESC
 				LIMIT ?
 			`,
-				[NO_ACCOUNT_ID, NO_ACCOUNT_ID, limit],
+				[NO_ACCOUNT_ID, NO_ACCOUNT_ID, ...(windowed ? [sinceMs] : []), limit],
 			);
 		} else {
 			accountStats = await this.adapter.query<{
@@ -195,6 +200,7 @@ export class StatsRepository {
 		const accountPredicate = includesNoAccount
 			? `(account_used IN (${placeholders}) OR account_used IS NULL)`
 			: `account_used IN (${placeholders})`;
+		const windowPredicate = sinceMs !== undefined ? " AND timestamp >= ?" : "";
 		const successRates = await this.adapter.query<{
 			accountId: string;
 			total: number;
@@ -205,9 +211,13 @@ export class StatsRepository {
 				COUNT(*) as total,
 				SUM(CASE WHEN success = TRUE THEN 1 ELSE 0 END) as successful
 			FROM requests
-			WHERE ${accountPredicate}
+			WHERE ${accountPredicate}${windowPredicate}
 			GROUP BY 1`,
-			[NO_ACCOUNT_ID, ...accountIds],
+			[
+				NO_ACCOUNT_ID,
+				...accountIds,
+				...(sinceMs !== undefined ? [sinceMs] : []),
+			],
 		);
 
 		// Create a map for O(1) lookup
@@ -365,9 +375,12 @@ export class StatsRepository {
 	/**
 	 * Get top models by usage
 	 * @param limit - Maximum number of models to return.
+	 * @param sinceMs - Only include requests at/after this timestamp (ms since
+	 *   epoch). Omitted keeps lifetime semantics.
 	 */
 	async getTopModels(
 		limit = 5,
+		sinceMs?: number,
 	): Promise<Array<{ model: string; count: number; percentage: number }>> {
 		const rows = await this.adapter.query<{
 			model: string;
@@ -380,6 +393,7 @@ export class StatsRepository {
 					COUNT(*) as count
 				FROM requests
 				WHERE model IS NOT NULL
+				${sinceMs !== undefined ? "AND timestamp >= ?" : ""}
 				GROUP BY model
 			),
 			total AS (
@@ -392,7 +406,7 @@ export class StatsRepository {
 			FROM model_counts mc, total t
 			ORDER BY mc.count DESC
 			LIMIT ?`,
-			[limit],
+			[...(sinceMs !== undefined ? [sinceMs] : []), limit],
 		);
 		return rows.map((r) => ({
 			model: r.model,

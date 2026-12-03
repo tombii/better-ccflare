@@ -736,7 +736,9 @@ export class AlertService {
 				FROM requests r
 				LEFT JOIN accounts a ON a.id = r.account_used
 				WHERE r.timestamp >= ?
-				ORDER BY r.timestamp ASC
+				ORDER BY r.timestamp DESC
+				-- Truncation keeps the newest rows, which are the ones scored.
+				LIMIT 100000
 			`,
 				[baselineSince],
 			)
