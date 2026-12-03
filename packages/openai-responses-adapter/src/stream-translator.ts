@@ -33,6 +33,12 @@ interface State {
 	inputTokens: number;
 	outputTokens: number;
 	doneSent: boolean;
+	/**
+	 * True once the upstream delivered `message_stop`. Without it a stream that
+	 * merely closed (e.g. a dropped connection) is truncated, so flush must
+	 * report `response.failed` instead of synthesizing a completed response.
+	 */
+	sawMessageStop: boolean;
 	outputItems: Array<Record<string, unknown>>;
 	streamError: { type: string; message: string } | null;
 }
@@ -72,6 +78,39 @@ function emitDone(
 				created_at: Math.floor(Date.now() / 1000),
 				model: state.model,
 				status: "completed",
+				output: state.outputItems,
+				usage: {
+					input_tokens: state.inputTokens,
+					output_tokens: state.outputTokens,
+					total_tokens: state.inputTokens + state.outputTokens,
+				},
+			},
+		},
+		state,
+	);
+}
+
+function emitFailure(
+	controller: TransformStreamDefaultController,
+	state: State,
+	errType: string,
+	errMsg: string,
+): void {
+	if (state.doneSent) return;
+	state.doneSent = true;
+
+	emitSse(
+		controller,
+		"response.failed",
+		{
+			type: "response.failed",
+			response: {
+				id: state.responseId,
+				object: "response",
+				created_at: Math.floor(Date.now() / 1000),
+				model: state.model,
+				status: "failed",
+				error: { code: errType, message: errMsg },
 				output: state.outputItems,
 				usage: {
 					input_tokens: state.inputTokens,
@@ -428,6 +467,7 @@ function processEvent(
 	}
 
 	if (eventType === "message_stop") {
+		state.sawMessageStop = true;
 		emitDone(controller, state);
 		return;
 	}
@@ -438,29 +478,7 @@ function processEvent(
 		const errMsg =
 			(err?.message as string) ?? "An error occurred during streaming";
 		state.streamError = { type: errType, message: errMsg };
-		state.doneSent = true;
-		emitSse(
-			controller,
-			"response.failed",
-			{
-				type: "response.failed",
-				response: {
-					id: state.responseId,
-					object: "response",
-					created_at: Math.floor(Date.now() / 1000),
-					model: state.model,
-					status: "failed",
-					error: { code: errType, message: errMsg },
-					output: state.outputItems,
-					usage: {
-						input_tokens: state.inputTokens,
-						output_tokens: state.outputTokens,
-						total_tokens: state.inputTokens + state.outputTokens,
-					},
-				},
-			},
-			state,
-		);
+		emitFailure(controller, state, errType, errMsg);
 		return;
 	}
 
@@ -535,6 +553,7 @@ export function translateAnthropicStreamToResponses(
 		inputTokens: 0,
 		outputTokens: 0,
 		doneSent: false,
+		sawMessageStop: false,
 		outputItems: [],
 		streamError: null,
 	};
@@ -577,8 +596,20 @@ export function translateAnthropicStreamToResponses(
 						parseAndProcessChunk([state.lineBuffer], controller, state);
 						state.lineBuffer = "";
 					}
-					// Ensure done event is always emitted
-					emitDone(controller, state);
+					// A stream that never delivered message_stop was truncated
+					// upstream; report it as failed rather than synthesizing a
+					// completed response. A prior upstream error already emitted
+					// response.failed (doneSent guard).
+					if (state.sawMessageStop) {
+						emitDone(controller, state);
+					} else {
+						emitFailure(
+							controller,
+							state,
+							"api_error",
+							"Upstream stream ended before message_stop",
+						);
+					}
 				} catch (err) {
 					log.warn(`Stream flush error: ${String(err)}`);
 				}
