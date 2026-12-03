@@ -1395,6 +1395,7 @@ export class Config extends EventEmitter {
 	}
 
 	setAlertDailySpendUsd(value: number): void {
+		if (!Number.isFinite(value)) return;
 		this.set("alert_daily_spend_usd", this.clamp(value, 0, 1_000_000));
 	}
 
@@ -1412,6 +1413,7 @@ export class Config extends EventEmitter {
 	}
 
 	setAlertTokensPerHour(value: number): void {
+		if (!Number.isFinite(value)) return;
 		this.set("alert_tokens_per_hour", this.clamp(value, 0, 1_000_000_000));
 	}
 
@@ -1429,6 +1431,7 @@ export class Config extends EventEmitter {
 	}
 
 	setAlertRequestTokens(value: number): void {
+		if (!Number.isFinite(value)) return;
 		this.set("alert_request_tokens", this.clamp(value, 0, 1_000_000_000));
 	}
 
@@ -1458,6 +1461,7 @@ export class Config extends EventEmitter {
 	}
 
 	setAlertAnomalyIntervalMinutes(value: number): void {
+		if (!Number.isFinite(value)) return;
 		this.set("alert_anomaly_interval_minutes", this.clamp(value, 5, 1440));
 	}
 
@@ -1473,6 +1477,7 @@ export class Config extends EventEmitter {
 	}
 
 	setAlertAnomalyBaselineWindowMinutes(value: number): void {
+		if (!Number.isFinite(value)) return;
 		this.set(
 			"alert_anomaly_baseline_window_minutes",
 			this.clamp(value, 60, 43200),
@@ -1494,6 +1499,7 @@ export class Config extends EventEmitter {
 	}
 
 	setAlertAnomalyLoopMinRequests(value: number): void {
+		if (!Number.isFinite(value)) return;
 		this.set("alert_anomaly_loop_min_requests", this.clamp(value, 5, 1000));
 	}
 
@@ -1509,6 +1515,7 @@ export class Config extends EventEmitter {
 	}
 
 	setAlertCooldownMinutes(value: number): void {
+		if (!Number.isFinite(value)) return;
 		this.set("alert_cooldown_minutes", this.clamp(value, 1, 1440));
 	}
 

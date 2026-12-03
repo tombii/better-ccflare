@@ -1,5 +1,6 @@
 import { type AlertEvt, alertEvents } from "@better-ccflare/core";
 import {
+	BadRequest,
 	errorResponse,
 	InternalServerError,
 	jsonResponse,
@@ -45,6 +46,23 @@ export function createAlertsConfigSetHandler(context: APIContext) {
 	return async (req: Request): Promise<Response> => {
 		try {
 			const body = (await req.json()) as Partial<AlertsConfigPayload>;
+			const numericFields = [
+				"dailySpendUsd",
+				"tokensPerHour",
+				"requestTokens",
+				"anomalyIntervalMinutes",
+				"anomalyBaselineWindowMinutes",
+				"loopMinRequests",
+				"cooldownMinutes",
+			] as const;
+			for (const field of numericFields) {
+				if (
+					body[field] !== undefined &&
+					!Number.isFinite(Number(body[field]))
+				) {
+					return errorResponse(BadRequest(`${field} must be a finite number`));
+				}
+			}
 			const current = getAlertsConfig(context.config);
 			const next: AlertsConfigPayload = {
 				dailySpendUsd: Number(body.dailySpendUsd ?? current.dailySpendUsd),

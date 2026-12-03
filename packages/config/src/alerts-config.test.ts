@@ -185,6 +185,85 @@ describe("alert config settings", () => {
 		}
 	});
 
+	it("ignores non-finite values in numeric setters", () => {
+		for (const key of ENV_KEYS) {
+			delete process.env[key];
+		}
+		const { config, cleanup } = makeConfig();
+
+		try {
+			const setters = [
+				{
+					name: "dailySpendUsd",
+					set: (v: number) => config.setAlertDailySpendUsd(v),
+					get: () => config.getAlertDailySpendUsd(),
+					initial: 50,
+					valid: 75,
+				},
+				{
+					name: "tokensPerHour",
+					set: (v: number) => config.setAlertTokensPerHour(v),
+					get: () => config.getAlertTokensPerHour(),
+					initial: 1000,
+					valid: 2000,
+				},
+				{
+					name: "requestTokens",
+					set: (v: number) => config.setAlertRequestTokens(v),
+					get: () => config.getAlertRequestTokens(),
+					initial: 1000,
+					valid: 2000,
+				},
+				{
+					name: "anomalyIntervalMinutes",
+					set: (v: number) => config.setAlertAnomalyIntervalMinutes(v),
+					get: () => config.getAlertAnomalyIntervalMinutes(),
+					initial: 30,
+					valid: 45,
+				},
+				{
+					name: "anomalyBaselineWindowMinutes",
+					set: (v: number) => config.setAlertAnomalyBaselineWindowMinutes(v),
+					get: () => config.getAlertAnomalyBaselineWindowMinutes(),
+					initial: 720,
+					valid: 960,
+				},
+				{
+					name: "loopMinRequests",
+					set: (v: number) => config.setAlertAnomalyLoopMinRequests(v),
+					get: () => config.getAlertAnomalyLoopMinRequests(),
+					initial: 30,
+					valid: 40,
+				},
+				{
+					name: "cooldownMinutes",
+					set: (v: number) => config.setAlertCooldownMinutes(v),
+					get: () => config.getAlertCooldownMinutes(),
+					initial: 90,
+					valid: 120,
+				},
+			] as const;
+
+			for (const s of setters) {
+				s.set(s.initial);
+				expect(s.get()).toBe(s.initial);
+
+				s.set(Number.NaN);
+				expect(s.get()).toBe(s.initial);
+				expect(Number.isFinite(s.get())).toBe(true);
+
+				s.set(Number.POSITIVE_INFINITY);
+				expect(s.get()).toBe(s.initial);
+				expect(Number.isFinite(s.get())).toBe(true);
+
+				s.set(s.valid);
+				expect(s.get()).toBe(s.valid);
+			}
+		} finally {
+			cleanup();
+		}
+	});
+
 	it("accepts an empty webhook URL (disabled) and rejects invalid ones", () => {
 		for (const key of ENV_KEYS) {
 			delete process.env[key];
