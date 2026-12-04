@@ -1011,12 +1011,12 @@ Response format:
 }
 ```
 
-**HTTP status codes:** `200` for `ok`, `503` for `degraded` or `unhealthy`. Infrastructure health checkers (Kubernetes readiness probes, load balancers) gate on the HTTP status code automatically.
+**HTTP status codes:** `200` for `ok` and `degraded`, `503` only for `unhealthy`. The status code is a *liveness* signal: a process that is running but has no routable account can still serve once one recovers, so it must not be restarted. Docker's `HEALTHCHECK` (`curl -f`) and Kubernetes liveness probes act on this code automatically. Use the JSON body's `status` and `pool.routable` for *routing* alerting.
 
 **Status values:**
 - `ok` — runtime healthy and at least one account is routable
-- `degraded` — pool empty but accounts will recover (`next_available_at` set); k8s readiness probe marks pod NotReady until recovery
-- `unhealthy` — runtime broken or no recovery possible
+- `degraded` — accounts exist but none is routable right now (paused, rate-limited, usage-exhausted), with or without a known recovery time (`next_available_at`). Returns `200` so a paused/exhausted pool does not restart-loop a healthy container; a Kubernetes **readiness** probe should gate on `pool.routable` in the body (or a separate `/health?detail=1` check), not on the HTTP code alone
+- `unhealthy` — runtime broken (async writer or usage worker unhealthy) or no accounts configured. Returns `503`
 
 **Per-account detail (opt-in):** Set `HEALTH_DETAIL_ENABLED=true` to enable `GET /health?detail=1`, which returns per-account status and rate-limit timestamps. Disabled by default to prevent unauthenticated account enumeration.
 
@@ -1025,7 +1025,9 @@ Response format:
 Use the health endpoint with monitoring tools:
 
 ```yaml
-# Kubernetes readiness probe — marks pod NotReady when degraded/unhealthy (503)
+# Kubernetes readiness probe — with the liveness/routing split, /health returns
+# 200 while degraded; gate readiness on the body's pool.routable if you need the
+# pod to leave the service while every account is paused/exhausted
 readinessProbe:
   httpGet:
     path: /health

@@ -45,9 +45,9 @@ All API responses are in JSON format with `Content-Type: application/json`.
 
 Check the health status of the better-ccflare service.
 
-**HTTP status codes:**
-- `200` — `status: "ok"` (routable accounts available)
-- `503` — `status: "degraded"` (pool empty, accounts will recover) or `status: "unhealthy"` (runtime broken or no recovery)
+**HTTP status codes:** the code is a liveness signal. Use the JSON `status` and `pool.routable` for routing alerts.
+- `200` — `status: "ok"` (routable accounts available) or `status: "degraded"` (accounts exist but none is routable right now)
+- `503` — `status: "unhealthy"` only (runtime broken or no accounts configured)
 
 **Response:**
 ```json
@@ -68,8 +68,8 @@ Check the health status of the better-ccflare service.
 
 **Status values:**
 - `ok` — runtime healthy and at least one account is routable
-- `degraded` — runtime healthy but pool is empty; `next_available_at` indicates when the first account recovers
-- `unhealthy` — runtime broken, no accounts configured, or pool empty with no recovery time
+- `degraded` — accounts exist but none is routable right now (paused, rate-limited, usage-exhausted). `next_available_at` gives the recovery time when one is known. Returns `200`, so a paused/exhausted pool does not restart a healthy container
+- `unhealthy` — runtime broken (async writer or usage worker unhealthy) or no accounts configured. Returns `503`
 
 **Optional: per-account detail**
 
