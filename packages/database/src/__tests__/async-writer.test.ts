@@ -73,6 +73,51 @@ describe("AsyncDbWriter", () => {
 		expect(writer.getHealth().queuedJobs).toBe(0);
 	});
 
+	test("enqueue() returns true when the job is accepted and runs it", async () => {
+		writer = new AsyncDbWriter();
+
+		let ran = false;
+		const accepted = writer.enqueue(() => {
+			ran = true;
+		});
+
+		expect(accepted).toBe(true);
+		await sleep(200);
+		expect(ran).toBe(true);
+	});
+
+	test("enqueue() returns false at capacity and does not queue the job", async () => {
+		writer = new AsyncDbWriter();
+
+		// Block the drain on its first job. enqueue() kicks processQueue()
+		// synchronously, so that job is shift()-ed off before returning and the
+		// next 2000 fills the queue to exactly METADATA_QUEUE_CAP.
+		const gate = makeGate();
+		releaseGate = gate.release;
+		expect(
+			writer.enqueue(async () => {
+				await gate.wait();
+			}),
+		).toBe(true);
+		for (let i = 0; i < 2000; i++) {
+			expect(writer.enqueue(() => {})).toBe(true);
+		}
+
+		const full = writer.getHealth();
+		expect(full.metadataQueuedJobs).toBe(2000);
+
+		let overflowRan = false;
+		const accepted = writer.enqueue(() => {
+			overflowRan = true;
+		});
+
+		expect(accepted).toBe(false);
+		const h = writer.getHealth();
+		expect(h.metadataQueuedJobs).toBe(2000);
+		expect(h.metadataDropped).toBe(1);
+		expect(overflowRan).toBe(false);
+	});
+
 	test("metadata cap drops excess (METADATA_QUEUE_CAP = 2000)", async () => {
 		writer = new AsyncDbWriter();
 
