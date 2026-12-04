@@ -139,7 +139,9 @@ services:
   #
   # Requires ./scripts/sqlite-to-pg-migrate.ts next to this compose file.
   migrate:
-    image: oven/bun:1.3-alpine
+    # Matches the repo pin (engines.bun / overrides.bun); this service runs the
+    # PG migrations, so it must not lag the runtime the code targets.
+    image: oven/bun:1.4.5-alpine
     profiles: ["migrate"]
     depends_on:
       postgres:
