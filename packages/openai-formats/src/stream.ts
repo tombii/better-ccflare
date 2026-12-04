@@ -594,14 +594,15 @@ export function transformStreamingResponse(
 									// Buffer argument chunk (mirrors qwen-code's StreamingToolCallParser:
 									// currentBuffer + chunk, emit complete JSON at stream end)
 									const newArgs = toolCall.function?.arguments || "";
-									if (newArgs.length > context.maxToolCallLength) {
+									const accumulated =
+										(context.toolCallAccumulators[idx] || "") + newArgs;
+									if (accumulated.length > context.maxToolCallLength) {
 										log.warn(
-											`Tool call arguments exceed max length for index ${idx} (${newArgs.length}/${context.maxToolCallLength})`,
+											`Tool call arguments exceed max length for index ${idx} (${accumulated.length}/${context.maxToolCallLength})`,
 										);
 										continue;
 									}
-									context.toolCallAccumulators[idx] =
-										(context.toolCallAccumulators[idx] || "") + newArgs;
+									context.toolCallAccumulators[idx] = accumulated;
 								}
 							}
 						} catch (_parseError) {

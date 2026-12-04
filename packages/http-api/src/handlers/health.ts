@@ -122,17 +122,19 @@ export function computeHealthStatus(
 	runtimeHealthy: boolean,
 	pool: PoolStatus,
 ): "unhealthy" | "degraded" | "ok" {
-	// Unhealthy: runtime broken OR no accounts configured OR empty pool with no recovery
-	if (
-		!runtimeHealthy ||
-		pool.configured === 0 ||
-		(pool.routable === 0 && !pool.next_available_at)
-	) {
+	// Liveness vs routing: `unhealthy` (503) means the process itself cannot
+	// serve — a broken runtime or no accounts configured. An empty *routable*
+	// pool is a routing state, not a dead container: Docker's HEALTHCHECK uses
+	// `curl -f`, so an all-paused / usage-exhausted pool must not restart-loop
+	// a healthy process. The JSON body still reports `degraded` + pool counters
+	// so monitoring keeps the signal.
+	if (!runtimeHealthy || pool.configured === 0) {
 		return "unhealthy";
 	}
 
-	// Degraded: empty pool but will recover
-	if (pool.routable === 0 && pool.next_available_at) {
+	// Degraded: accounts exist but none can be routed right now (paused,
+	// rate-limited, or usage-exhausted), with or without a known recovery time.
+	if (pool.routable === 0) {
 		return "degraded";
 	}
 
@@ -141,7 +143,7 @@ export function computeHealthStatus(
 }
 
 function toHttpStatus(status: HealthResponse["status"]): 200 | 503 {
-	return status === "ok" ? 200 : 503;
+	return status === "unhealthy" ? 503 : 200;
 }
 
 /**

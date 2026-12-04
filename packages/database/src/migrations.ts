@@ -756,7 +756,9 @@ function collapseAccountDuplicatesPreservingState(db: Database): void {
 	//              collapse), and the 0/1 flag columns, where enabled wins.
 	//   MIN      — created_at (oldest birth) and rate_limit_remaining (the most
 	//              conservative estimate of what is left).
-	//   SUM      — lifetime/session counters, so history is preserved.
+	//   SUM      — lifetime counters, so history is preserved. session_request_count
+	//              is NOT summed: it counts one session, so the survivor takes the
+	//              count from the row owning the latest session_start.
 	//   COALESCE — survivor's own value if it has one, otherwise the freshest
 	//              non-NULL from the group. Used for credentials and for config
 	//              columns where there is no meaningful ordering.
@@ -799,7 +801,8 @@ function collapseAccountDuplicatesPreservingState(db: Database): void {
 		   created_at = (SELECT MIN(created_at) FROM accounts ${groupScope}),
 		   request_count = ${agg("SUM", "request_count")},
 		   total_requests = ${agg("SUM", "total_requests")},
-		   session_request_count = ${agg("SUM", "session_request_count")},
+		   session_request_count = (SELECT COALESCE(session_request_count, 0) FROM accounts ${groupScope}
+		                            ORDER BY COALESCE(session_start, 0) DESC, rowid ASC LIMIT 1),
 		   priority = ${agg("MAX", "priority")},
 		   consecutive_rate_limits = ${agg("MAX", "consecutive_rate_limits")},
 		   rate_limited_until = ${agg("MAX", "rate_limited_until")},

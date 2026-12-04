@@ -597,6 +597,94 @@ describe("transformStreamingResponse — tool calls", () => {
 		expect(JSON.parse(delta0.data).delta.partial_json).toBe('{"q":"bun"}');
 	});
 
+	it("caps the accumulated arguments, not just each chunk", async () => {
+		// Each chunk is well under the 1 MB cap on its own, but together they
+		// exceed it. The bound must apply to the accumulated buffer.
+		const chunk = "a".repeat(400_000);
+		const upstream = makeOpenAIStream([
+			JSON.stringify({
+				id: "c1",
+				model: "gpt-4",
+				choices: [
+					{
+						index: 0,
+						delta: {
+							tool_calls: [
+								{
+									index: 0,
+									id: "call_abc",
+									type: "function",
+									function: { name: "search", arguments: '{"data":"' },
+								},
+							],
+						},
+						finish_reason: null,
+					},
+				],
+			}),
+			JSON.stringify({
+				id: "c1",
+				model: "gpt-4",
+				choices: [
+					{
+						index: 0,
+						delta: {
+							tool_calls: [{ index: 0, function: { arguments: chunk } }],
+						},
+						finish_reason: null,
+					},
+				],
+			}),
+			JSON.stringify({
+				id: "c1",
+				model: "gpt-4",
+				choices: [
+					{
+						index: 0,
+						delta: {
+							tool_calls: [{ index: 0, function: { arguments: chunk } }],
+						},
+						finish_reason: null,
+					},
+				],
+			}),
+			// This one would push the accumulator past 1 MB — it must be
+			// dropped, including the marker at its end.
+			JSON.stringify({
+				id: "c1",
+				model: "gpt-4",
+				choices: [
+					{
+						index: 0,
+						delta: {
+							tool_calls: [
+								{
+									index: 0,
+									function: { arguments: `${chunk}END_MARKER` },
+								},
+							],
+						},
+						finish_reason: null,
+					},
+				],
+			}),
+			"[DONE]",
+		]);
+		const transformed = transformStreamingResponse(upstream);
+		const raw = await readStream(transformed.body);
+		const events = parseSSEEvents(raw);
+		const delta = events.find(
+			(e) =>
+				e.event === "content_block_delta" &&
+				parseEventData(e).delta?.type === "input_json_delta",
+		);
+		expect(delta).toBeDefined();
+		if (!delta) throw new Error("expected input_json_delta event");
+		const partialJson = JSON.parse(delta.data).delta.partial_json as string;
+		expect(partialJson).not.toContain("END_MARKER");
+		expect(partialJson.length).toBeLessThanOrEqual(1_000_000);
+	});
+
 	it("emits message_delta with stop_reason tool_use for tool calls", async () => {
 		const upstream = makeOpenAIStream([
 			JSON.stringify({

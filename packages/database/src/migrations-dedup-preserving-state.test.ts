@@ -25,8 +25,10 @@ import { ensureSchema, runMigrations } from "../src/migrations";
  *       own (which could be stale).
  *   (3) api_key is preserved when present on any duplicate (API-key
  *       providers must not have their key discarded by an OAuth survivor).
- *   (4) request_count, total_requests, session_request_count are SUMMED
- *       across duplicates — no request accounting is lost.
+ *   (4) request_count and total_requests are SUMMED across duplicates — no
+ *       lifetime accounting is lost. session_request_count is NOT summed: it
+ *       belongs to one session, so the survivor takes the count from the row
+ *       owning the latest session_start.
  *   (5) priority, consecutive_rate_limits, paused, requires_reauth use
  *       MAX — the most-restrictive setting wins.
  *   (6) Dependent rows are REPOINTED before the discarded account rows
@@ -358,13 +360,13 @@ describe("Database Migrations — non-destructive account dedup", () => {
 		expect(survivor.api_key).toBe("sk-the-real-api-key");
 	});
 
-	it("SUMs request_count / total_requests / session_request_count across duplicates", () => {
+	it("SUMs lifetime counters but takes session_request_count from the latest session", () => {
 		setupFullSchemaForDedupTest(db);
 
 		const now = Date.now();
 		db.prepare(
-			`INSERT INTO accounts (id, name, provider, refresh_token, access_token, request_count, total_requests, session_request_count, created_at, last_used, refresh_token_issued_at, custom_endpoint)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO accounts (id, name, provider, refresh_token, access_token, request_count, total_requests, session_request_count, session_start, created_at, last_used, refresh_token_issued_at, custom_endpoint)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		).run(
 			"alpha-1",
 			"alpha",
@@ -374,14 +376,15 @@ describe("Database Migrations — non-destructive account dedup", () => {
 			10,
 			100,
 			3,
+			now - 60_000,
 			now - 5000,
 			now,
 			now - 5000,
 			null,
 		);
 		db.prepare(
-			`INSERT INTO accounts (id, name, provider, refresh_token, access_token, request_count, total_requests, session_request_count, created_at, last_used, refresh_token_issued_at, custom_endpoint)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO accounts (id, name, provider, refresh_token, access_token, request_count, total_requests, session_request_count, session_start, created_at, last_used, refresh_token_issued_at, custom_endpoint)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		).run(
 			"alpha-2",
 			"alpha",
@@ -391,6 +394,7 @@ describe("Database Migrations — non-destructive account dedup", () => {
 			20,
 			200,
 			4,
+			now,
 			now - 5000,
 			now - 100000,
 			now - 5000,
@@ -401,16 +405,22 @@ describe("Database Migrations — non-destructive account dedup", () => {
 
 		const survivor = db
 			.prepare(
-				`SELECT request_count, total_requests, session_request_count FROM accounts WHERE name = 'alpha'`,
+				`SELECT request_count, total_requests, session_request_count,
+				        session_start
+				 FROM accounts WHERE name = 'alpha'`,
 			)
 			.get() as {
 			request_count: number;
 			total_requests: number;
 			session_request_count: number;
+			session_start: number;
 		};
 		expect(survivor.request_count).toBe(30);
 		expect(survivor.total_requests).toBe(300);
-		expect(survivor.session_request_count).toBe(7);
+		// alpha-1 survives (newest last_used) but alpha-2 owns the latest
+		// session, so the count must follow that row — not sum to 7.
+		expect(survivor.session_start).toBe(now);
+		expect(survivor.session_request_count).toBe(4);
 	});
 
 	it("MAXes priority / consecutive_rate_limits / paused / requires_reauth", () => {

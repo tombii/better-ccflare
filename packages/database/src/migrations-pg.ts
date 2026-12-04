@@ -712,7 +712,9 @@ async function collapseAccountDuplicatesPreservingStatePg(
 			//              shorten a cooldown) and the 0/1 flag columns.
 			//   MIN      — created_at (oldest birth), rate_limit_remaining (most
 			//              conservative estimate of what is left).
-			//   SUM      — lifetime/session counters, so history survives.
+			//   SUM      — lifetime counters, so history survives. session_request_count
+			//              is the exception: it counts one session, so the survivor
+			//              takes the count from the row owning the latest session_start.
 			//   COALESCE — survivor's own value, else the freshest non-NULL in
 			//              the group (credentials and config columns).
 			//
@@ -746,7 +748,8 @@ async function collapseAccountDuplicatesPreservingStatePg(
 			   created_at = (SELECT MIN(created_at) FROM accounts ${PG_GROUP_SCOPE}),
 			   request_count = (SELECT SUM(COALESCE(request_count, 0)) FROM accounts ${PG_GROUP_SCOPE}),
 			   total_requests = (SELECT SUM(COALESCE(total_requests, 0)) FROM accounts ${PG_GROUP_SCOPE}),
-			   session_request_count = (SELECT SUM(COALESCE(session_request_count, 0)) FROM accounts ${PG_GROUP_SCOPE}),
+			   session_request_count = (SELECT COALESCE(session_request_count, 0) FROM accounts ${PG_GROUP_SCOPE}
+			                            ORDER BY COALESCE(session_start, 0) DESC, created_at DESC LIMIT 1),
 			   priority = (SELECT MAX(COALESCE(priority, 0)) FROM accounts ${PG_GROUP_SCOPE}),
 			   consecutive_rate_limits = (SELECT MAX(COALESCE(consecutive_rate_limits, 0)) FROM accounts ${PG_GROUP_SCOPE}),
 			   paused = (SELECT MAX(COALESCE(paused, 0)) FROM accounts ${PG_GROUP_SCOPE}),

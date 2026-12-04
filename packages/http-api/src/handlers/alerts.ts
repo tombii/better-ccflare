@@ -4,6 +4,7 @@ import {
 	errorResponse,
 	InternalServerError,
 	jsonResponse,
+	NotFound,
 } from "@better-ccflare/http-common";
 import { Logger } from "@better-ccflare/logger";
 import type { AlertsConfigPayload } from "@better-ccflare/types";
@@ -101,7 +102,10 @@ export function createAlertsConfigSetHandler(context: APIContext) {
 export function createAlertAcknowledgeHandler(context: APIContext) {
 	return async (id: string): Promise<Response> => {
 		try {
-			await context.alertService.acknowledgeAlert(id);
+			const acknowledged = await context.alertService.acknowledgeAlert(id);
+			if (!acknowledged) {
+				return errorResponse(NotFound("Alert not found"));
+			}
 			return jsonResponse({ ok: true });
 		} catch (error) {
 			log.error("Alert acknowledge error:", error);
