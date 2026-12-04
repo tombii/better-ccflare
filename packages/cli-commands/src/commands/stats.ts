@@ -63,6 +63,16 @@ export async function compactDatabase(dbOps: DatabaseOperations): Promise<{
 	walTruncateBusy?: number;
 	error?: string;
 }> {
+	if (!dbOps.getAdapter().isSQLite) {
+		return {
+			walBusy: 0,
+			walLog: 0,
+			walCheckpointed: 0,
+			vacuumed: false,
+			error:
+				"Database compact is SQLite-only; PostgreSQL databases are maintained by autovacuum.",
+		};
+	}
 	const dbPath = dbOps.getResolvedDbPath();
 	if (dbPath) {
 		const reason = checkWriterLockAvailable(dbPath);

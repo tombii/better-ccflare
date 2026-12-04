@@ -37,8 +37,10 @@ function makeCompactDbOps(
 		error?: string;
 	},
 	dbPath?: string,
+	isSQLite = true,
 ) {
 	return {
+		getAdapter: () => ({ isSQLite }) as never,
 		// Stub `getResolvedDbPath`; when it returns `undefined` the live-
 		// service writer-lock probe in `compactDatabase` is skipped (the
 		// probe only makes sense for SQLite mode where there's a real
@@ -68,6 +70,16 @@ describe("compactDatabase", () => {
 		await compactDatabase(dbOps);
 
 		expect(dbOps.compact).toHaveBeenCalledTimes(1);
+	});
+
+	it("returns an error without calling compact on PostgreSQL", async () => {
+		const dbOps = makeCompactDbOps(COMPACT_RESULT, undefined, false);
+
+		const result = await compactDatabase(dbOps);
+
+		expect(result.error).toMatch(/SQLite-only/);
+		expect(result.vacuumed).toBe(false);
+		expect(dbOps.compact).toHaveBeenCalledTimes(0);
 	});
 
 	describe("live-service writer-lock guard", () => {
