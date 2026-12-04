@@ -66,7 +66,11 @@ export class SessionStrategy implements LoadBalancingStrategy {
 		const rateLimitWindowReset =
 			(account.provider === PROVIDER_NAMES.ANTHROPIC && // Explicit provider check for Anthropic usage windows
 				account.rate_limit_reset &&
-				account.rate_limit_reset < now - 1000) || // 1 second buffer for clock skew protection
+				account.rate_limit_reset < now - 1000 && // 1 second buffer for clock skew protection
+				// Same rationale as codexWindowHasReset: only a boundary this
+				// session crossed counts; an older reset is stale telemetry.
+				account.session_start !== null &&
+				account.session_start < account.rate_limit_reset) ||
 			codexWindowHasReset(account, now);
 
 		if (fixedDurationExpired || rateLimitWindowReset) {
