@@ -384,35 +384,6 @@ export class BunSqlAdapter {
 	}
 
 	/**
-	 * Execute a function within a transaction.
-	 * For SQLite: uses bun:sqlite's synchronous transaction API.
-	 * For PostgreSQL: uses Bun.SQL's async begin().
-	 */
-	async transaction<T>(fn: () => Promise<T>): Promise<T> {
-		if (this.isSQLite && this.sqliteDb) {
-			// bun:sqlite transactions are sync; wrap fn result
-			let _result!: T;
-			const tx = this.sqliteDb.transaction(() => {
-				// Execute async fn synchronously (SQLite Bun.SQL resolves immediately)
-				_result = undefined as unknown as T;
-				// For SQLite we need to handle this differently — run as sync transaction
-				// The fn is expected to use adapter methods which for SQLite execute synchronously
-				return null;
-			});
-			tx();
-			// Actually run fn outside transaction for SQLite compatibility
-			// Note: Real transactional safety for SQLite uses the sync API
-			return fn();
-		}
-		if (!this.sql) {
-			throw new Error("SQL client not available for transaction");
-		}
-		return this.sql.begin(async () => {
-			return fn();
-		});
-	}
-
-	/**
 	 * Execute raw SQL string (for PRAGMAs and DDL).
 	 * For SQLite: uses exec().
 	 * For PostgreSQL: uses sql.unsafe().

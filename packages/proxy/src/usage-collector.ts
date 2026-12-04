@@ -469,6 +469,8 @@ export class UsageCollector {
 	private activePayloadBytes = 0;
 	private pendingPayloadBytes = 0;
 	private pendingPayloadCount = 0;
+	/** Payloads skipped because their request row was dropped (rate-limits the warn). */
+	private payloadsSkippedWithDroppedRow = 0;
 
 	private readonly maxBufferSize: number;
 	private readonly pricingTimeoutMs: number;
@@ -1078,7 +1080,7 @@ export class UsageCollector {
 			}
 		}
 		// No preliminary INSERT needed — dashboard tracks pending requests via SSE events, not DB queries.
-		this.asyncWriter.enqueue(async () => {
+		const rowQueued = this.asyncWriter.enqueue(async () => {
 			try {
 				await this.dbOps.saveRequest(
 					startMessage.requestId,
@@ -1148,7 +1150,21 @@ export class UsageCollector {
 
 		const requestId = startMessage.requestId;
 		if (preparedPayload) {
-			this.enqueuePreparedPayload(requestId, preparedPayload);
+			if (rowQueued) {
+				this.enqueuePreparedPayload(requestId, preparedPayload);
+			} else {
+				// The row was dropped by metadata backpressure, so queueing the
+				// payload would violate request_payloads' FK and fail as a job.
+				// Count it as a drop and release the reserved bytes instead.
+				this.asyncWriter.recordPayloadDrop(preparedPayload.bytes);
+				this.payloadsSkippedWithDroppedRow++;
+				if (this.payloadsSkippedWithDroppedRow % 100 === 1) {
+					log.warn(
+						`Skipping payload for dropped request row ${requestId} (bytes=${preparedPayload.bytes}). Total skipped: ${this.payloadsSkippedWithDroppedRow}`,
+					);
+				}
+				this.releasePreparedPayload(preparedPayload);
+			}
 			preparedPayload = null;
 		}
 

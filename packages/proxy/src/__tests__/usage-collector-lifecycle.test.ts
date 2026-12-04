@@ -141,10 +141,11 @@ function createHarness(storePayloads = false): TestHarness {
 	};
 
 	const asyncWriter = {
-		enqueue(task: () => Promise<void> | void): void {
+		enqueue(task: () => Promise<void> | void): boolean {
 			const pending = Promise.resolve().then(task);
 			pendingWrites.add(pending);
 			void pending.finally(() => pendingWrites.delete(pending));
+			return true;
 		},
 		async dispose(): Promise<void> {
 			await Promise.allSettled([...pendingWrites]);
