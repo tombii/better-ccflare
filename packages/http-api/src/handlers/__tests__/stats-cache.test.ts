@@ -38,12 +38,16 @@ describe("createStatsHandler caching", () => {
 		expect(repo.getTopModels).toHaveBeenCalledTimes(1);
 	});
 
-	it("keeps per-account counts and top models lifetime, not windowed by ?since", async () => {
+	it("windows per-account counts and top models by the same ?since", async () => {
 		const { repo, dbOps } = makeDbOps();
 		const handler = createStatsHandler(dbOps);
 		await handler(u("?since=7"));
-		expect(repo.getAccountStats).toHaveBeenCalledWith(10, true);
-		expect(repo.getTopModels).toHaveBeenCalledWith();
+		expect(repo.getAccountStats).toHaveBeenCalledWith(
+			10,
+			true,
+			expect.any(Number),
+		);
+		expect(repo.getTopModels).toHaveBeenCalledWith(5, expect.any(Number));
 	});
 
 	it("dedups concurrent requests", async () => {

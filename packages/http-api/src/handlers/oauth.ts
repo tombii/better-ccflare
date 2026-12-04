@@ -702,8 +702,9 @@ export function createAnthropicReauthInitHandler(
 					skipAccountCheck: true,
 				});
 
-				// Store session; use accountName field so callback can look it up by name
-				dbOps.createOAuthSession(
+				// Store session bound to the account id so the callback cannot
+				// update a different account that later takes the same name.
+				await dbOps.createOAuthSession(
 					flowResult.sessionId,
 					account.name,
 					flowResult.pkce.verifier,
@@ -711,6 +712,7 @@ export function createAnthropicReauthInitHandler(
 					undefined, // customEndpoint
 					0, // priority — reauth preserves existing account's priority via UPDATE, this is unused
 					10, // ttlMinutes
+					account.id,
 				);
 
 				return jsonResponse({
@@ -776,10 +778,20 @@ export function createAnthropicReauthCallbackHandler(
 
 			const { accountName: name, verifier } = oauthSession;
 
-			// Look up the account by name to get its id for the UPDATE
-			const account = await dbOps
-				.getAdapter()
-				.get<{ id: string }>("SELECT id FROM accounts WHERE name = ?", [name]);
+			// Resolve by the id stored at init. Falling back to the name (only for
+			// sessions created before account_id existed) could update a different
+			// account that took the name after the original was deleted/renamed.
+			const account = oauthSession.accountId
+				? await dbOps
+						.getAdapter()
+						.get<{ id: string }>("SELECT id FROM accounts WHERE id = ?", [
+							oauthSession.accountId,
+						])
+				: await dbOps
+						.getAdapter()
+						.get<{ id: string }>("SELECT id FROM accounts WHERE name = ?", [
+							name,
+						]);
 			if (!account) {
 				return errorResponse(
 					BadRequest(`Account '${name}' not found. It may have been deleted.`),

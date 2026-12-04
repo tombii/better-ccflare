@@ -320,6 +320,15 @@ describe("CLI Integration Tests", () => {
 			expect(result.stdout).toContain("better-ccflare v");
 		});
 
+		it("should reject an unknown flag instead of starting the server", async () => {
+			const result = await runCLI(["--version", "--definitely-not-a-flag"]);
+
+			expect(result.exitCode).toBe(1);
+			expect(result.stderr).toContain(
+				"Unknown option: --definitely-not-a-flag",
+			);
+		});
+
 		it("should parse set-priority's two positional arguments", async () => {
 			// Drives the real --set-priority branch in main.ts, which requires
 			// exactly two non-flag arguments (name, priority) following it.

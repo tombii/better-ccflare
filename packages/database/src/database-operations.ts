@@ -1598,6 +1598,7 @@ OAuth tokens will need to be re-authenticated.
 		customEndpoint?: string,
 		priority: number = 0,
 		ttlMinutes = 10,
+		accountId?: string,
 	): Promise<void> {
 		await this.oauth.createSession(
 			sessionId,
@@ -1607,11 +1608,13 @@ OAuth tokens will need to be re-authenticated.
 			customEndpoint,
 			priority,
 			ttlMinutes,
+			accountId,
 		);
 	}
 
 	async getOAuthSession(sessionId: string): Promise<{
 		accountName: string;
+		accountId?: string;
 		verifier: string;
 		mode: "console" | "claude-oauth";
 		customEndpoint?: string;

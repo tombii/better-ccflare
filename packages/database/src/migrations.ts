@@ -16,6 +16,9 @@ const log = new Logger("DatabaseMigrations");
 const DEFAULT_BACKUP_RETENTION = 3;
 const INTEGER_RE = /^\d+$/;
 
+/** Marker id for the one-time double-counted request-counter correction. */
+const RECOUNT_ACCOUNT_REQUESTS_V1 = "recount_account_requests_v1";
+
 /**
  * Every column `runMigrations()` adds to `accounts` with `ALTER TABLE ADD
  * COLUMN`. The `account_tier` rebuild copies columns across by name and reads
@@ -287,6 +290,7 @@ export function ensureSchema(db: Database): void {
 		CREATE TABLE IF NOT EXISTS oauth_sessions (
 			id TEXT PRIMARY KEY,
 			account_name TEXT NOT NULL,
+			account_id TEXT,
 			verifier TEXT NOT NULL,
 			mode TEXT NOT NULL,
 			custom_endpoint TEXT,
@@ -504,6 +508,14 @@ export function ensureSchema(db: Database): void {
 	// (web_search, later web_fetch). These requests never select an account,
 	// so they write no `requests` row — this is their only record.
 	createWebToolCallsTable(db);
+
+	// Applied one-time data migrations, so they run exactly once per database.
+	db.run(`
+		CREATE TABLE IF NOT EXISTS schema_migrations (
+			id TEXT PRIMARY KEY,
+			applied_at BIGINT NOT NULL
+		)
+	`);
 }
 
 /**
@@ -1577,6 +1589,12 @@ export function runMigrations(db: Database, dbPath?: string): void {
 			log.info("Added priority column to oauth_sessions table");
 		}
 
+		// Add account_id column to oauth_sessions if it doesn't exist
+		if (!initialOauthSessionsColumnNames.includes("account_id")) {
+			db.prepare("ALTER TABLE oauth_sessions ADD COLUMN account_id TEXT").run();
+			log.info("Added account_id column to oauth_sessions table");
+		}
+
 		// Add model column if it doesn't exist
 		if (!requestsColumnNames.includes("model")) {
 			db.prepare("ALTER TABLE requests ADD COLUMN model TEXT").run();
@@ -2065,6 +2083,7 @@ export function runMigrations(db: Database, dbPath?: string): void {
 				CREATE TABLE oauth_sessions_new (
 					id TEXT PRIMARY KEY,
 					account_name TEXT NOT NULL,
+					account_id TEXT,
 					verifier TEXT NOT NULL,
 					mode TEXT NOT NULL,
 					custom_endpoint TEXT,
@@ -2075,8 +2094,8 @@ export function runMigrations(db: Database, dbPath?: string): void {
 			`).run();
 
 			db.prepare(`
-				INSERT INTO oauth_sessions_new (id, account_name, verifier, mode, custom_endpoint, priority, created_at, expires_at)
-				SELECT id, account_name, verifier, mode, custom_endpoint, priority, created_at, expires_at
+				INSERT INTO oauth_sessions_new (id, account_name, account_id, verifier, mode, custom_endpoint, priority, created_at, expires_at)
+				SELECT id, account_name, account_id, verifier, mode, custom_endpoint, priority, created_at, expires_at
 				FROM oauth_sessions
 			`).run();
 
@@ -2389,6 +2408,54 @@ export function runMigrations(db: Database, dbPath?: string): void {
 		if (promotedIds.length > 0) {
 			log.info(
 				`Promoted ${promotedIds.length} TokenHarbor account(s) to the tokenharbor provider`,
+			);
+		}
+
+		// `updateAccountUsage` ran twice per proxied request until commit
+		// 753fba613, so existing counters are inflated. Correct them once,
+		// guarded by a marker row. This runs inside migrationTx, so a failure
+		// rolls the marker back too and the next boot retries.
+		//
+		// Complete-rows accounts (oldest retained row at/near creation) get the
+		// exact retained count. Older accounts only lose the one increment's worth
+		// of provable double counting; pre-retention history is unknowable and is
+		// left intact. `session_request_count` self-heals within a 5h session and
+		// is deliberately untouched. `--reset-stats` zeroes `request_count` but
+		// keeps `total_requests` as the lifetime value; a `request_count` below
+		// `total_requests` is therefore a reset marker and is preserved.
+		const recountClaim = db
+			.prepare(
+				"INSERT OR IGNORE INTO schema_migrations (id, applied_at) VALUES (?, ?)",
+			)
+			.run(RECOUNT_ACCOUNT_REQUESTS_V1, Date.now());
+		if (recountClaim.changes > 0) {
+			const corrected = db
+				.prepare(`
+					UPDATE accounts
+					SET request_count = CASE
+							WHEN accounts.request_count < accounts.total_requests THEN accounts.request_count
+							WHEN c.oldest_row <= accounts.created_at + 86400000 THEN c.retained
+							ELSE MAX(accounts.request_count - c.retained, 0)
+						END,
+						total_requests = CASE
+							WHEN c.oldest_row <= accounts.created_at + 86400000 THEN c.retained
+							ELSE MAX(accounts.total_requests - c.retained, 0)
+						END
+					FROM (
+						SELECT account_used AS account_id,
+							COUNT(*) AS retained,
+							MIN(timestamp) AS oldest_row
+						FROM requests
+						WHERE account_used IS NOT NULL
+						GROUP BY account_used
+					) c
+					WHERE c.account_id = accounts.id
+						AND (accounts.request_count >= 1.5 * c.retained
+							OR accounts.total_requests >= 1.5 * c.retained)
+				`)
+				.run();
+			log.info(
+				`Applied ${RECOUNT_ACCOUNT_REQUESTS_V1}: corrected ${corrected.changes} account request counter(s)`,
 			);
 		}
 	});

@@ -320,15 +320,15 @@ export const useAnomalyInsights = (timeRange: string) => {
 	});
 };
 
-export const useRequests = (limit: number, _refetchInterval?: number) => {
+export const useRequests = (limit: number, from?: number, to?: number) => {
 	return useQuery({
-		queryKey: queryKeys.requests(limit),
+		queryKey: queryKeys.requests(limit, from, to),
 		queryFn: async () => {
 			// Fetch only the summary endpoint - it has everything the list view needs.
 			// Full request/response bodies are lazy-loaded per row when needed
 			// (modal open, copy-as-JSON) via /api/requests/payload/:id.
 			const requestsSummary = await fetchStableSnapshot(
-				() => api.getRequestsSummary(limit),
+				() => api.getRequestsSummary(limit, from, to),
 				getRequestsSseSeq,
 				3,
 			);
@@ -339,7 +339,9 @@ export const useRequests = (limit: number, _refetchInterval?: number) => {
 				requestsSummary.map(summaryToPlaceholder);
 			return { requests, detailsMap };
 		},
-		staleTime: Infinity, // Consider data fresh until manually refetched
+		// Per-range caches are not kept live by SSE (it only updates the active
+		// key), so a reactivated range must refetch rather than reuse a snapshot.
+		staleTime: 0,
 		gcTime: 10 * 60 * 1000, // Keep in cache for 10 minutes
 		// SSE is the source of live updates; the stream reconnects indefinitely
 		// and refetches on reconnect, tab visibility and coming back online

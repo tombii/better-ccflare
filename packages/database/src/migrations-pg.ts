@@ -7,6 +7,9 @@ import {
 
 const log = new Logger("DatabaseMigrations-PG");
 
+/** Marker id for the one-time double-counted request-counter correction. */
+const RECOUNT_ACCOUNT_REQUESTS_V1 = "recount_account_requests_v1";
+
 /**
  * PostgreSQL SQLSTATE for duplicate_column. Bun's `Bun.SQL` PostgresError
  * surfaces the raw Postgres SQLSTATE code on `.code` (there is no separate
@@ -217,6 +220,7 @@ export async function ensureSchemaPg(adapter: BunSqlAdapter): Promise<void> {
 		CREATE TABLE IF NOT EXISTS oauth_sessions (
 			id TEXT PRIMARY KEY,
 			account_name TEXT NOT NULL,
+			account_id TEXT,
 			verifier TEXT NOT NULL,
 			mode TEXT NOT NULL,
 			custom_endpoint TEXT,
@@ -409,6 +413,14 @@ export async function ensureSchemaPg(adapter: BunSqlAdapter): Promise<void> {
 
 	// Create web_tool_calls table (see SQLite migration for rationale).
 	await createWebToolCallsTablePg(adapter);
+
+	// Applied one-time data migrations, so they run exactly once per database.
+	await adapter.unsafe(`
+		CREATE TABLE IF NOT EXISTS schema_migrations (
+			id TEXT PRIMARY KEY,
+			applied_at BIGINT NOT NULL
+		)
+	`);
 
 	log.info("PostgreSQL schema ensured");
 }
@@ -1607,6 +1619,11 @@ export async function runMigrationsPg(adapter: BunSqlAdapter): Promise<void> {
 			definition:
 				"ALTER TABLE oauth_sessions ADD COLUMN priority INTEGER NOT NULL DEFAULT 0",
 		},
+		{
+			table: "oauth_sessions",
+			column: "account_id",
+			definition: "ALTER TABLE oauth_sessions ADD COLUMN account_id TEXT",
+		},
 	];
 
 	// Whether each usage-pause enabled flag is being added by THIS run. The
@@ -2363,6 +2380,62 @@ export async function runMigrationsPg(adapter: BunSqlAdapter): Promise<void> {
 	} catch (error) {
 		log.warn(
 			`Error promoting TokenHarbor accounts: ${(error as Error).message}`,
+		);
+	}
+
+	// One-time correction for counters inflated by the duplicate
+	// `updateAccountUsage` call (see the SQLite migration of the same id).
+	// Complete-rows accounts get the exact retained count; older accounts lose
+	// only the one increment's worth of provable double counting. A
+	// `request_count` below `total_requests` is a `--reset-stats` marker and is
+	// preserved.
+	//
+	// The claim and the UPDATE are ONE statement so they commit or roll back
+	// together. `adapter.transaction()` cannot provide that — it runs statements
+	// on pool connections (see the unique-index migration note below).
+	await adapter.unsafe(`
+		CREATE TABLE IF NOT EXISTS schema_migrations (
+			id TEXT PRIMARY KEY,
+			applied_at BIGINT NOT NULL
+		)
+	`);
+	const recount = await adapter.get<{ claimed: number; corrected: number }>(
+		`WITH claim AS (
+			INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)
+			ON CONFLICT (id) DO NOTHING
+			RETURNING id
+		), corrected AS (
+			UPDATE accounts
+			SET request_count = CASE
+					WHEN accounts.request_count < accounts.total_requests THEN accounts.request_count
+					WHEN c.oldest_row <= accounts.created_at + 86400000 THEN c.retained
+					ELSE GREATEST(accounts.request_count - c.retained, 0)
+				END,
+				total_requests = CASE
+					WHEN c.oldest_row <= accounts.created_at + 86400000 THEN c.retained
+					ELSE GREATEST(accounts.total_requests - c.retained, 0)
+				END
+			FROM (
+				SELECT account_used AS account_id,
+					COUNT(*) AS retained,
+					MIN(timestamp) AS oldest_row
+				FROM requests
+				WHERE account_used IS NOT NULL
+				GROUP BY account_used
+			) c
+			WHERE c.account_id = accounts.id
+				AND EXISTS (SELECT 1 FROM claim)
+				AND (accounts.request_count >= 1.5 * c.retained
+					OR accounts.total_requests >= 1.5 * c.retained)
+			RETURNING 1
+		)
+		SELECT (SELECT COUNT(*) FROM claim)::int AS claimed,
+			(SELECT COUNT(*) FROM corrected)::int AS corrected`,
+		[RECOUNT_ACCOUNT_REQUESTS_V1, Date.now()],
+	);
+	if (recount?.claimed) {
+		log.info(
+			`Applied ${RECOUNT_ACCOUNT_REQUESTS_V1}: corrected ${recount.corrected} account request counter(s)`,
 		);
 	}
 

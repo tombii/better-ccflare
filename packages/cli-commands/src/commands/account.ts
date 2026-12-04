@@ -2614,7 +2614,7 @@ export async function forceResetRateLimit(
 		};
 	}
 
-	const updated = dbOps.forceResetAccountRateLimit(account.id);
+	const updated = await dbOps.forceResetAccountRateLimit(account.id);
 	if (!updated) {
 		return {
 			success: false,
@@ -2990,6 +2990,20 @@ async function reauthenticateXaiAccount(
 }
 
 /**
+ * Providers whose OAuth flow can be re-run by `--reauthenticate`.
+ * Console accounts use the same Anthropic flow; `mode` is chosen by `api_key`.
+ */
+export function isReauthSupportedProvider(provider: string): boolean {
+	return (
+		provider === "anthropic" ||
+		provider === "claude-console-api" ||
+		provider === "qwen" ||
+		provider === "xai" ||
+		provider === "codebuddy"
+	);
+}
+
+/**
  * Re-authenticate an account by name (preserves all metadata)
  * This performs soft re-authentication: only updates OAuth tokens, keeps all other data
  */
@@ -3020,15 +3034,10 @@ export async function reauthenticateAccount(
 	}
 
 	// Check if account supports OAuth re-authentication
-	if (
-		account.provider !== "anthropic" &&
-		account.provider !== "qwen" &&
-		account.provider !== "xai" &&
-		account.provider !== "codebuddy"
-	) {
+	if (!isReauthSupportedProvider(account.provider)) {
 		return {
 			success: false,
-			message: `Account '${name}' (${account.provider}) does not support OAuth re-authentication. Only Anthropic, Qwen, xAI, and CodeBuddy accounts can be re-authenticated.`,
+			message: `Account '${name}' (${account.provider}) does not support OAuth re-authentication. Only Anthropic (including Console), Qwen, xAI, and CodeBuddy accounts can be re-authenticated.`,
 		};
 	}
 

@@ -97,6 +97,16 @@ export function shouldReconnectOnHeartbeat(readyState: number): boolean {
 	return readyState === ES_CLOSED;
 }
 
+export function isTimestampInRange(
+	ts: number,
+	from?: number,
+	to?: number,
+): boolean {
+	if (from !== undefined && ts < from) return false;
+	if (to !== undefined && ts > to) return false;
+	return true;
+}
+
 function pruneDetailsMap(
 	map: Map<string, RequestResponse>,
 	requests: RequestPayload[],
@@ -118,7 +128,7 @@ function pruneDetailsMap(
 	return pruned;
 }
 
-export function useRequestStream(limit = 200) {
+export function useRequestStream(limit = 200, from?: number, to?: number) {
 	const queryClient = useQueryClient();
 	const connectionKey = `requests-stream-${limit}`;
 	const isMountedRef = useRef(true);
@@ -162,9 +172,18 @@ export function useRequestStream(limit = 200) {
 					  }
 					| { type: "summary"; payload: RequestResponse };
 
+				// Live events are always "now"; in a filtered (from/to) view they
+				// fall outside the range. Reject them before the prepend+trim, which
+				// would otherwise evict a matching historical row.
+				const ts =
+					evt.type === "start"
+						? evt.timestamp
+						: Date.parse(evt.payload.timestamp);
+				if (!isTimestampInRange(ts, from, to)) return;
+
 				requestsSseSeq++;
 				queryClient.setQueryData(
-					queryKeys.requests(limit),
+					queryKeys.requests(limit, from, to),
 					(
 						current:
 							| {
@@ -318,7 +337,7 @@ export function useRequestStream(limit = 200) {
 				console.error("Error parsing SSE message:", error);
 			}
 		},
-		[queryClient, limit],
+		[queryClient, limit, from, to],
 	);
 
 	// Connect with connection pooling
@@ -358,7 +377,7 @@ export function useRequestStream(limit = 200) {
 				}
 				if (forceRefetch || shouldRefetchOnOpen(hasOpened, retryCount)) {
 					queryClient.invalidateQueries({
-						queryKey: queryKeys.requests(limit),
+						queryKey: queryKeys.requests(limit, from, to),
 					});
 				}
 				hasOpened = true;
@@ -408,7 +427,15 @@ export function useRequestStream(limit = 200) {
 
 			return es;
 		},
-		[connectionKey, handleMessage, setupHeartbeat, queryClient, limit],
+		[
+			connectionKey,
+			handleMessage,
+			setupHeartbeat,
+			queryClient,
+			limit,
+			from,
+			to,
+		],
 	);
 
 	const reconnectNow = useCallback(() => {
@@ -435,7 +462,9 @@ export function useRequestStream(limit = 200) {
 		// refetch the snapshot and reconnect (if needed) when we come back.
 		let hiddenAt: number | null = null;
 		const recover = (hiddenMs: number, isOnlineEvent: boolean) => {
-			queryClient.invalidateQueries({ queryKey: queryKeys.requests(limit) });
+			queryClient.invalidateQueries({
+				queryKey: queryKeys.requests(limit, from, to),
+			});
 			if (
 				shouldReconnectOnWake(
 					CONNECTION_POOL.get(connectionKey)?.connection.readyState,
@@ -485,7 +514,7 @@ export function useRequestStream(limit = 200) {
 				es.close();
 			}
 		};
-	}, [connect, connectionKey, reconnectNow, queryClient, limit]);
+	}, [connect, connectionKey, reconnectNow, queryClient, limit, from, to]);
 
 	// Global cleanup on unmount
 	useEffect(() => {

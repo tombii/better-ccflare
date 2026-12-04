@@ -2,7 +2,9 @@ import type { DatabaseOperations } from "@better-ccflare/database";
 import { jsonResponse } from "@better-ccflare/http-common";
 import { createTtlCache } from "../utils/ttl-cache";
 
-const STATS_CACHE_TTL_MS = 10_000;
+// The dashboard polls /api/stats every 30s; caching for 45s absorbs that
+// poll (and multiple tabs) without serving data older than one refresh cycle.
+const STATS_CACHE_TTL_MS = 45_000;
 
 type StatsRepository = ReturnType<DatabaseOperations["getStatsRepository"]>;
 
@@ -61,9 +63,9 @@ export function createStatsHandler(dbOps: DatabaseOperations) {
 				] = await Promise.all([
 					statsRepository.getAggregatedStats(sinceMs),
 					statsRepository.getActiveAccountCount(),
-					statsRepository.getAccountStats(10, true),
+					statsRepository.getAccountStats(10, true, sinceMs),
 					statsRepository.getRecentErrorGroups(errorsSinceMs, 50),
-					statsRepository.getTopModels(),
+					statsRepository.getTopModels(5, sinceMs),
 				]);
 
 				const successRate =

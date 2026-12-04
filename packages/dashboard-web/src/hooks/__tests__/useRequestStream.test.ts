@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+	isTimestampInRange,
 	reconnectDelay,
 	shouldReconnectOnHeartbeat,
 	shouldReconnectOnWake,
@@ -70,5 +71,28 @@ describe("shouldReconnectOnWake forced reconnects", () => {
 	it("does not reconnect an OPEN stream after a brief hide", () => {
 		expect(shouldReconnectOnWake(1, 30000)).toBe(false);
 		expect(shouldReconnectOnWake(1, 500)).toBe(false);
+	});
+});
+
+describe("isTimestampInRange", () => {
+	it("accepts any timestamp when unbounded", () => {
+		expect(isTimestampInRange(100)).toBe(true);
+		expect(isTimestampInRange(0)).toBe(true);
+	});
+
+	it("bounds inclusively on both ends", () => {
+		expect(isTimestampInRange(100, 100, 200)).toBe(true);
+		expect(isTimestampInRange(200, 100, 200)).toBe(true);
+	});
+
+	it("rejects timestamps outside the active range", () => {
+		expect(isTimestampInRange(99, 100, 200)).toBe(false);
+		expect(isTimestampInRange(201, 100, 200)).toBe(false);
+	});
+
+	it("honours a one-sided bound", () => {
+		expect(isTimestampInRange(99, 100)).toBe(false);
+		expect(isTimestampInRange(201, undefined, 200)).toBe(false);
+		expect(isTimestampInRange(201, 100)).toBe(true);
 	});
 });

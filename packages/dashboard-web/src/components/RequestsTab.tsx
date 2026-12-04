@@ -75,15 +75,29 @@ export function RequestsTab() {
 		new Set(),
 	);
 
+	// Same epoch bounds as the client-side filter below: the API query has to
+	// reach older rows, which filtering the newest 50 could never show.
+	const dateBounds = useMemo(
+		() => ({
+			from: dateFrom
+				? new Date(new Date(dateFrom).setHours(0, 0, 0, 0)).getTime()
+				: undefined,
+			to: dateTo
+				? new Date(new Date(dateTo).setHours(23, 59, 59, 999)).getTime()
+				: undefined,
+		}),
+		[dateFrom, dateTo],
+	);
+
 	const {
 		data: requestsData,
 		isLoading: loading,
 		error,
 		refetch: loadRequests,
-	} = useRequests(API_LIMITS.requestsDetail);
+	} = useRequests(API_LIMITS.requestsDetail, dateBounds.from, dateBounds.to);
 
 	// Enable real-time updates
-	useRequestStream(API_LIMITS.requestsDetail);
+	useRequestStream(API_LIMITS.requestsDetail, dateBounds.from, dateBounds.to);
 
 	const { data: accounts } = useAccounts();
 	const { data: configuredApiKeys } = useApiKeys();

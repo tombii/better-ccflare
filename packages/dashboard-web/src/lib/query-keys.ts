@@ -24,8 +24,8 @@ export const queryKeys = {
 	insightsAnomalies: (timeRange?: string) =>
 		[...queryKeys.all, "insights", "anomalies", { timeRange }] as const,
 	insightsAlerts: () => [...queryKeys.all, "insights", "alerts"] as const,
-	requests: (limit?: number) =>
-		[...queryKeys.all, "requests", { limit }] as const,
+	requests: (limit?: number, from?: number, to?: number) =>
+		[...queryKeys.all, "requests", { limit, from, to }] as const,
 	logs: () => [...queryKeys.all, "logs"] as const,
 	logHistory: () => [...queryKeys.all, "logs", "history"] as const,
 	defaultAgentModel: () =>
