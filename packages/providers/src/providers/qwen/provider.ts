@@ -111,6 +111,8 @@ export class QwenProvider extends OpenAICompatibleProvider {
 	override prepareHeaders(
 		_headers: Headers,
 		accessToken?: string,
+		// Intentionally unused: Qwen is OAuth-only (usesApiKey() === false) and
+		// the account API rejects API-key Qwen accounts.
 		_apiKey?: string,
 	): Headers {
 		// Start from a clean set — DashScope is sensitive to unexpected headers

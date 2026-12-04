@@ -8,6 +8,7 @@
  * database (accounts and stored tokens included) into it.
  */
 
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
 	existsSync,
@@ -70,7 +71,13 @@ describe("migrateFromCcflare", () => {
 	function seedLegacy(): void {
 		rmSync(join(root, "ccflare"), { recursive: true, force: true });
 		mkdirSync(join(root, "ccflare"), { recursive: true });
-		writeFileSync(legacyDb, "legacy-database-contents");
+		const db = new Database(legacyDb);
+		try {
+			db.exec("CREATE TABLE accounts (id TEXT PRIMARY KEY)");
+			db.exec("INSERT INTO accounts (id) VALUES ('legacy-account')");
+		} finally {
+			db.close();
+		}
 	}
 
 	it("does not import the legacy database when the target is explicitly set", () => {
@@ -129,5 +136,44 @@ describe("migrateFromCcflare", () => {
 		expect(getLegacyDbPath()).toBe(legacyDb);
 		expect(migrateFromCcflare()).toBe(false);
 		expect(existsSync(targetDb)).toBe(false);
+	});
+
+	it("takes a consistent snapshot while the legacy app keeps a WAL open", () => {
+		mkdirSync(join(root, "ccflare"), { recursive: true });
+		// Keep the writer open: closing the last connection checkpoints the WAL
+		// into the main file, which would hide the bug this test guards against.
+		const writer = new Database(legacyDb);
+		try {
+			writer.exec("PRAGMA journal_mode = WAL");
+			writer.exec("PRAGMA wal_autocheckpoint = 0");
+			writer.exec("CREATE TABLE accounts (id TEXT PRIMARY KEY)");
+			writer.exec("INSERT INTO accounts (id) VALUES ('live-account')");
+
+			// The row lives only in the -wal at this point, not the main file.
+			expect(existsSync(`${legacyDb}-wal`)).toBe(true);
+
+			const target = resolveDbPath();
+			expect(migrateFromCcflare()).toBe(true);
+
+			// The snapshot is self-contained: no copied -wal/-shm beside it and
+			// no half-written .partial left behind.
+			expect(existsSync(`${target}-wal`)).toBe(false);
+			expect(existsSync(`${target}-shm`)).toBe(false);
+			expect(existsSync(`${target}.partial`)).toBe(false);
+
+			const copy = new Database(target, { readonly: true });
+			try {
+				expect(copy.query("SELECT id FROM accounts").all()).toEqual([
+					{ id: "live-account" },
+				]);
+				expect(copy.query("PRAGMA integrity_check").get()).toEqual({
+					integrity_check: "ok",
+				});
+			} finally {
+				copy.close();
+			}
+		} finally {
+			writer.close();
+		}
 	});
 });
