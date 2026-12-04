@@ -58,14 +58,14 @@ export function collectWindows(
 		resetAtMs: number | null | undefined,
 		modelFamily?: string,
 		scoped?: boolean,
-	) => {
+	): boolean => {
 		if (
 			typeof utilization !== "number" ||
 			!Number.isFinite(utilization) ||
 			typeof resetAtMs !== "number" ||
 			!Number.isFinite(resetAtMs)
 		) {
-			return;
+			return false;
 		}
 
 		windows.push({
@@ -75,6 +75,7 @@ export function collectWindows(
 			modelFamily,
 			scoped,
 		});
+		return true;
 	};
 
 	// PRIMARY: Anthropic's generic limits[] array. Checked FIRST — current payloads
@@ -89,11 +90,10 @@ export function collectWindows(
 			if (!l || typeof l.percent !== "number") continue;
 			const resetMs = l.resets_at ? new Date(l.resets_at).getTime() : null;
 			if (l.kind === "session") {
-				pushWindow("five_hour", l.percent, resetMs);
-				hasSession = true;
+				hasSession = pushWindow("five_hour", l.percent, resetMs) || hasSession;
 			} else if (l.kind === "weekly_all") {
-				pushWindow("seven_day", l.percent, resetMs);
-				hasWeeklyAll = true;
+				hasWeeklyAll =
+					pushWindow("seven_day", l.percent, resetMs) || hasWeeklyAll;
 			} else if (l.kind === "weekly_scoped") {
 				const name = l.scope?.model?.display_name?.trim();
 				if (!name) continue;

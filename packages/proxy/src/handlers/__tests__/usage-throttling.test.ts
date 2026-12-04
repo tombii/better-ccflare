@@ -433,6 +433,52 @@ describe("collectWindows with a single flat window", () => {
 	});
 });
 
+describe("collectWindows with a malformed limits[] row", () => {
+	// A session/weekly_all row can carry a numeric percent but no usable resets_at,
+	// so pushWindow drops it (NaN reset). It must not then claim the window was
+	// supplied, or an exhausted flat account cap is never evaluated.
+	const future = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+	const scopedRow = {
+		kind: "weekly_scoped",
+		percent: 10,
+		resets_at: future,
+		scope: { model: { display_name: "Opus 4" } },
+	};
+
+	it("still reads an exhausted flat five_hour when the session row is unusable", () => {
+		const windows = collectWindows({
+			limits: [{ kind: "session", percent: 40, resets_at: null }, scopedRow],
+			five_hour: { utilization: 100, resets_at: future },
+		} as never);
+
+		const fiveHour = windows.filter((w) => w.window === "five_hour");
+		expect(fiveHour).toHaveLength(1);
+		expect(fiveHour[0].utilization).toBe(100);
+	});
+
+	it("still reads an exhausted flat seven_day when the weekly_all row is unusable", () => {
+		const windows = collectWindows({
+			limits: [{ kind: "weekly_all", percent: 40, resets_at: null }, scopedRow],
+			seven_day: { utilization: 100, resets_at: future },
+		} as never);
+
+		const sevenDay = windows.filter((w) => w.window === "seven_day");
+		expect(sevenDay).toHaveLength(1);
+		expect(sevenDay[0].utilization).toBe(100);
+	});
+
+	it("does not double-add five_hour when the limits[] session row is valid", () => {
+		const windows = collectWindows({
+			limits: [{ kind: "session", percent: 40, resets_at: future }, scopedRow],
+			five_hour: { utilization: 100, resets_at: future },
+		} as never);
+
+		const fiveHour = windows.filter((w) => w.window === "five_hour");
+		expect(fiveHour).toHaveLength(1);
+		expect(fiveHour[0].utilization).toBe(40);
+	});
+});
+
 describe("usage throttling with extra usage", () => {
 	const now = Date.UTC(2026, 3, 28, 12, 0, 0);
 	const resetAt = new Date(now + 2 * 60 * 60 * 1000).toISOString();
