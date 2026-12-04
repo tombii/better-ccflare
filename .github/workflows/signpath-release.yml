@@ -44,6 +44,30 @@ jobs:
           path: apps/cli/dist/better-ccflare-windows-x64.exe
           retention-days: 1
 
+      # upload-artifact v4+ records the artifact asynchronously. SignPath's
+      # connector resolves `github-artifact-id` by listing the run's artifacts,
+      # so querying in the first second after upload can miss it even though
+      # the id is valid (observed on v3.6.23: "no published artifact"). Wait
+      # until the same listing the connector uses reports the id (max 120s).
+      - name: Wait for the unsigned artifact to be visible
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARTIFACT_ID: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          RUN_ID: ${{ github.run_id }}
+          REPO: ${{ github.repository }}
+        run: |
+          for i in $(seq 1 60); do
+            if gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts" --paginate \
+                 --jq '.artifacts[].id' | grep -qx "$ARTIFACT_ID"; then
+              echo "Artifact $ARTIFACT_ID is visible."
+              exit 0
+            fi
+            echo "Artifact $ARTIFACT_ID not visible yet (attempt $i/60)..."
+            sleep 2
+          done
+          echo "Timed out waiting for artifact $ARTIFACT_ID to become visible."
+          exit 1
+
       - name: Submit Windows binary for production signing
         # Requires manual approval in the SignPath dashboard under the
         # release-signing policy (production certificate anti-abuse gate).
