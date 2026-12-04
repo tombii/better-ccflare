@@ -1,11 +1,12 @@
 import { Database } from "bun:sqlite";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import type { Config } from "@better-ccflare/config";
 import { BunSqlAdapter, ensureSchema } from "@better-ccflare/database";
 import type {
 	AlertEvent,
 	AlertsConfigPayload,
+	RequestResponse,
 	RunawayLoopGroup,
 } from "@better-ccflare/types";
 import {
@@ -759,6 +760,126 @@ describe("anomaly alert cooldown scope (issue #411 regression)", () => {
 		} finally {
 			service.stop();
 			sqlite.close();
+		}
+	});
+});
+
+describe("daily-spend day boundary and sum cache", () => {
+	function makeDailyConfig(nightTz: string, dailySpendUsd: number): Config {
+		return Object.assign(new EventEmitter(), {
+			getAlertDailySpendUsd: () => dailySpendUsd,
+			getAlertTokensPerHour: () => 0,
+			getAlertRequestTokens: () => 0,
+			getAlertAnomalyEnabled: () => false,
+			getAlertAnomalyIntervalMinutes: () => 15,
+			getAlertAnomalyBaselineWindowMinutes: () => 1440,
+			getAlertAnomalyLoopMinRequests: () => 10_000,
+			getAlertCooldownMinutes: () => 60,
+			getAlertWebhookUrl: () => "",
+			getNightTz: () => nightTz,
+		}) as unknown as Config;
+	}
+
+	function makeRequest(timestamp: number): RequestResponse {
+		return {
+			id: `eval-${timestamp}`,
+			timestamp: new Date(timestamp).toISOString(),
+			method: "POST",
+			path: "/v1/messages",
+			accountUsed: "acct",
+			statusCode: 200,
+			success: true,
+			errorMessage: null,
+			responseTimeMs: 100,
+			failoverAttempts: 0,
+			project: "proj",
+			totalTokens: 0,
+		} as unknown as RequestResponse;
+	}
+
+	async function seedSpend(
+		adapter: BunSqlAdapter,
+		id: string,
+		timestamp: number,
+		costUsd: number,
+	): Promise<void> {
+		await adapter.run(
+			`INSERT INTO requests
+				(id, timestamp, method, path, account_used, status_code, success,
+				 response_time_ms, failover_attempts, model, total_tokens, cost_usd)
+			 VALUES (?, ?, 'POST', '/v1/messages', NULL, 200, 1, 100, 0, 'model-a', 0, ?)`,
+			[id, timestamp, costUsd],
+		);
+	}
+
+	test("sums the configured local day, excluding rows before start and at end", async () => {
+		const sqlite = new Database(":memory:");
+		ensureSchema(sqlite);
+		const adapter = new BunSqlAdapter(sqlite);
+		const service = new AlertService(
+			adapter,
+			makeDailyConfig("Europe/Stockholm", 1),
+		);
+
+		try {
+			// Local time in Stockholm: evaluation at 00:30 on 2026-07-10
+			// (22:30Z on the 9th). start = 22:00Z Jul 9, end = 22:00Z Jul 10.
+			const insideDay = Date.parse("2026-07-09T22:30:00Z");
+			await seedSpend(
+				adapter,
+				"before",
+				Date.parse("2026-07-09T21:30:00Z"),
+				100,
+			);
+			await seedSpend(adapter, "inside", insideDay, 3);
+			await seedSpend(
+				adapter,
+				"at-end",
+				Date.parse("2026-07-10T22:00:00Z"),
+				100,
+			);
+
+			await service.evaluateRequest(makeRequest(insideDay));
+
+			const alerts = await service.listAlerts();
+			const spend = alerts.filter((a) => a.type === "daily_spend");
+			expect(spend).toHaveLength(1);
+			expect(spend[0]?.value).toBe(3);
+		} finally {
+			service.stop();
+			sqlite.close();
+		}
+	});
+
+	test("two evaluations inside 45 s share one SUM query; after expiry they re-query", async () => {
+		let spendQueries = 0;
+		const db = {
+			get: async (sql: string) => {
+				if (sql.includes("cost_usd")) {
+					spendQueries++;
+					return { total: 5 };
+				}
+				return { total: 0 };
+			},
+			run: async () => {},
+			query: async () => [],
+		} as unknown as BunSqlAdapter;
+		const service = new AlertService(db, makeDailyConfig("UTC", 10));
+		const timestamp = Date.parse("2026-07-10T12:00:00Z");
+		// The cache expiry uses the wall clock, not the request timestamp.
+		const baseNow = Date.now();
+
+		try {
+			await service.evaluateRequest(makeRequest(timestamp));
+			await service.evaluateRequest(makeRequest(timestamp));
+			expect(spendQueries).toBe(1);
+
+			setSystemTime(new Date(baseNow + 46_000));
+			await service.evaluateRequest(makeRequest(timestamp));
+			expect(spendQueries).toBe(2);
+		} finally {
+			setSystemTime();
+			service.stop();
 		}
 	});
 });

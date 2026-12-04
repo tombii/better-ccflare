@@ -9,6 +9,7 @@ import {
 	requestEvents,
 	type SpendLimitExceededEvt,
 	spendLimitEvents,
+	zoneDayBounds,
 } from "@better-ccflare/core";
 import type { BunSqlAdapter } from "@better-ccflare/database";
 import { Logger } from "@better-ccflare/logger";
@@ -31,6 +32,9 @@ import {
 const log = new Logger("AlertsService");
 const HOUR_MS = 60 * 60 * 1000;
 const MAX_ANOMALY_ALERTS_PER_RUN = 25;
+// A 45 s delay on a daily threshold is acceptable; this keeps the day-wide
+// SUM off the per-request path.
+const DAILY_SPEND_CACHE_MS = 45_000;
 
 interface AlertRow {
 	id: string;
@@ -291,6 +295,11 @@ export class AlertService {
 	private anomalyTimer: ReturnType<typeof setInterval> | null = null;
 	private reauthDeadlineTimer: ReturnType<typeof setInterval> | null = null;
 	private stopped = false;
+	private dailySpendCache: {
+		dayStartMs: number;
+		total: number;
+		expiresAt: number;
+	} | null = null;
 
 	constructor(
 		db: BunSqlAdapter,
@@ -627,14 +636,33 @@ export class AlertService {
 		config: AlertsConfigPayload,
 	): Promise<AlertEvent[]> {
 		const alerts: AlertEvent[] = [];
-		const dayStart = new Date(timestamp);
-		dayStart.setHours(0, 0, 0, 0);
 		if (config.dailySpendUsd > 0) {
-			const row = await this.db.get<DailySpendRow>(
-				`SELECT SUM(COALESCE(cost_usd, 0)) as total FROM requests WHERE timestamp >= ?`,
-				[dayStart.getTime()],
+			// The daily-spend day follows NIGHT_TZ for consistency with the
+			// night window (empty = UTC).
+			const { startMs, endMs } = zoneDayBounds(
+				timestamp,
+				this.config.getNightTz?.() || "UTC",
 			);
-			const total = Number(row?.total) || 0;
+			const cached = this.dailySpendCache;
+			let total: number;
+			if (
+				cached &&
+				cached.dayStartMs === startMs &&
+				cached.expiresAt > Date.now()
+			) {
+				total = cached.total;
+			} else {
+				const row = await this.db.get<DailySpendRow>(
+					`SELECT SUM(COALESCE(cost_usd, 0)) as total FROM requests WHERE timestamp >= ? AND timestamp < ?`,
+					[startMs, endMs],
+				);
+				total = Number(row?.total) || 0;
+				this.dailySpendCache = {
+					dayStartMs: startMs,
+					total,
+					expiresAt: Date.now() + DAILY_SPEND_CACHE_MS,
+				};
+			}
 			if (shouldFireAlert(config.dailySpendUsd, total)) {
 				alerts.push({
 					id: buildThresholdAlertId(
