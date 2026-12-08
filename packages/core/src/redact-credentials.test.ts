@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
 	redactCredentialString,
 	redactCredentialsInPlace,
+	redactCredentialsResponseText,
 	redactCredentialsText,
 } from "./redact-credentials";
 
@@ -32,6 +33,16 @@ abcdefghijklmnop
 		],
 		["Stripe live", "key rk_live_abcdefghij0123456789", "key [REDACTED]"],
 		["Stripe test", "key rk_test_abcdefghij0123456789", "key [REDACTED]"],
+		[
+			"Stripe secret live",
+			"key sk_live_abcdefghij0123456789",
+			"key [REDACTED]",
+		],
+		[
+			"Stripe secret test",
+			"key sk_test_abcdefghij0123456789",
+			"key [REDACTED]",
+		],
 		[
 			"Google API key",
 			"key AIzaSyA1234567890abcdefghijklmnopqrstuv",
@@ -168,6 +179,14 @@ describe("key-name redaction", () => {
 		expect(body).toBe(ref);
 		expect(ref.password).toBe("[REDACTED]");
 	});
+
+	it("redacts credential-shaped strings inside arrays", () => {
+		const body = {
+			values: ["sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"],
+		};
+		expect(redactCredentialsInPlace(body)).toBe(true);
+		expect(body.values).toEqual(["[REDACTED]"]);
+	});
 });
 
 describe("negative cases", () => {
@@ -221,5 +240,54 @@ describe("JSON safety", () => {
 		const parsed = JSON.parse(serialized) as typeof body;
 		expect(parsed.metadata.auth.api_key).toBe("[REDACTED]");
 		expect(parsed.messages[0].content).not.toContain("sk-ant-");
+	});
+});
+
+describe("redactCredentialsResponseText", () => {
+	it("masks named-key secrets in JSON response bodies", () => {
+		const body = JSON.stringify({
+			access_token: "opaque-value",
+			password: "hunter2",
+			usage: { input_tokens: 5, output_tokens: 7 },
+		});
+		const result = redactCredentialsResponseText(body);
+		expect(result).not.toContain("opaque-value");
+		expect(result).not.toContain("hunter2");
+		expect(result).toContain('"input_tokens":5');
+	});
+
+	it("returns an unchanged JSON body byte-identically", () => {
+		const body = '{ "usage" : { "input_tokens": 5 } }';
+		expect(redactCredentialsResponseText(body)).toBe(body);
+	});
+
+	it("masks credentials split across SSE text deltas", () => {
+		const first =
+			'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"sk-ant-"}}';
+		const second =
+			'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"api03-abcdefghijklmnopqrstuvwxyz0123456789"}}';
+		const sse = `${first}\n${second}\n`;
+		const result = redactCredentialsResponseText(sse);
+		expect(result).not.toContain("sk-ant-");
+		expect(result).not.toContain("api03-");
+		const parts = result
+			.split("\n")
+			.filter((line) => line.startsWith("data: "))
+			.map((line) => JSON.parse(line.slice(6)) as { delta: { text: string } })
+			.map((event) => event.delta.text);
+		expect(parts.join("")).toBe("[REDACTED]");
+	});
+
+	it("masks named-key secrets in SSE data lines", () => {
+		const sse = 'data: {"access_token":"opaque-value"}\n\n';
+		const result = redactCredentialsResponseText(sse);
+		expect(result).toContain("[REDACTED]");
+		expect(result).not.toContain("opaque-value");
+	});
+
+	it("returns a credential-free SSE stream byte-identically", () => {
+		const sse =
+			'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":5}}}\n\ndata: {"type":"content_block_delta","delta":{"text":"hello world"}}\n\ndata: [DONE]\n\n';
+		expect(redactCredentialsResponseText(sse)).toBe(sse);
 	});
 });

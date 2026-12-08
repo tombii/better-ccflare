@@ -161,4 +161,58 @@ describe("UsageCollector - stored response body credential masking", () => {
 		expect(body).toContain('"input_tokens":5');
 		expect(body).toContain('"output_tokens":7');
 	});
+
+	test("masks named-key secrets stored in a non-stream response body", async () => {
+		setCredentialMaskingEnabled(true);
+		const requestId = "mask-named-keys";
+		const body = JSON.stringify({
+			access_token: "opaque-value",
+			password: "hunter2",
+			usage: { input_tokens: 5, output_tokens: 7 },
+		});
+		collector.handleStart(makeStart({ requestId }));
+		await collector.handleEnd({
+			type: "end",
+			requestId,
+			success: true,
+			responseBody: Buffer.from(body).toString("base64"),
+		});
+		await collector.drain();
+
+		const stored = await storedResponseBody(requestId);
+		expect(stored.split(REDACTED).length - 1).toBe(2);
+		expect(stored).toContain('"input_tokens":5');
+		expect(stored).toContain('"output_tokens":7');
+		expect(stored).not.toContain("opaque-value");
+		expect(stored).not.toContain("hunter2");
+	});
+
+	test("masks a key split across streaming chunks", async () => {
+		setCredentialMaskingEnabled(true);
+		const requestId = "mask-stream-split";
+		collector.handleStart(makeStart({ requestId, isStream: true }));
+		collector.handleChunk(
+			requestId,
+			new TextEncoder().encode(
+				'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"sk-ant-"}}\n',
+			),
+		);
+		collector.handleChunk(
+			requestId,
+			new TextEncoder().encode(
+				'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"api03-abcdefghijklmnopqrstuvwxyz0123456789"}}\n',
+			),
+		);
+		await collector.handleEnd({ type: "end", requestId, success: true });
+		await collector.drain();
+
+		const body = await storedResponseBody(requestId);
+		expect(body).not.toContain(RAW_KEY);
+		const parts = body
+			.split("\n")
+			.filter((line) => line.startsWith("data: "))
+			.map((line) => JSON.parse(line.slice(6)) as { delta: { text: string } })
+			.map((event) => event.delta.text);
+		expect(parts.join("")).toBe(REDACTED);
+	});
 });

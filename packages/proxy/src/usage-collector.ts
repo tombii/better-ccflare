@@ -4,7 +4,7 @@ import {
 	getCostTrackingEpoch,
 	isCostTrackingEnabled,
 	isCredentialMaskingEnabled,
-	redactCredentialsText,
+	redactCredentialsResponseText,
 	TIME_CONSTANTS,
 } from "@better-ccflare/core";
 import { AsyncDbWriter, DatabaseOperations } from "@better-ccflare/database";
@@ -1343,7 +1343,7 @@ export class UsageCollector {
 		if (isCredentialMaskingEnabled() && responseBody) {
 			const decoded = Buffer.from(responseBody, "base64").toString("utf8");
 			if (decoded.length > 0) {
-				const redacted = redactCredentialsText(decoded);
+				const redacted = redactCredentialsResponseText(decoded);
 				if (redacted !== decoded) {
 					responseBody = Buffer.from(redacted, "utf8").toString("base64");
 				}
