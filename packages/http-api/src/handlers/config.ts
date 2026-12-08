@@ -76,6 +76,31 @@ export function createConfigHandlers(
 				effective: config.getCostTrackingEnabled(),
 			});
 		},
+
+		getCredentialMasking: (): Response =>
+			jsonResponse({
+				enabled: config.getCredentialMaskingEnabled(),
+				source: config.getCredentialMaskingEnabledSource(),
+			}),
+
+		setCredentialMasking: async (req: Request): Promise<Response> => {
+			let body: unknown;
+			try {
+				body = await req.json();
+			} catch {
+				return errorResponse(BadRequest("Body must be JSON"));
+			}
+			const enabled = (body as { enabled?: unknown } | null)?.enabled;
+			if (typeof enabled !== "boolean")
+				return errorResponse(BadRequest("enabled must be a boolean"));
+			config.setCredentialMaskingEnabled(enabled);
+			return jsonResponse({
+				success: true,
+				enabled,
+				source: config.getCredentialMaskingEnabledSource(),
+				effective: config.getCredentialMaskingEnabled(),
+			});
+		},
 		/**
 		 * Get all configuration settings
 		 */

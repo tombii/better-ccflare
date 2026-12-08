@@ -3,6 +3,8 @@ import {
 	estimateCostUSD,
 	getCostTrackingEpoch,
 	isCostTrackingEnabled,
+	isCredentialMaskingEnabled,
+	redactCredentialsText,
 	TIME_CONSTANTS,
 } from "@better-ccflare/core";
 import { AsyncDbWriter, DatabaseOperations } from "@better-ccflare/database";
@@ -1334,6 +1336,18 @@ export class UsageCollector {
 		} else if (state.chunks.length > 0) {
 			const combined = combineChunks(state.chunks);
 			if (combined.length > 0) responseBody = combined.toString("base64");
+		}
+
+		// Request bodies are already masked at ingress; only the stored response
+		// needs scrubbing here.
+		if (isCredentialMaskingEnabled() && responseBody) {
+			const decoded = Buffer.from(responseBody, "base64").toString("utf8");
+			if (decoded.length > 0) {
+				const redacted = redactCredentialsText(decoded);
+				if (redacted !== decoded) {
+					responseBody = Buffer.from(redacted, "utf8").toString("base64");
+				}
+			}
 		}
 
 		let requestBody = startMessage.requestBody;

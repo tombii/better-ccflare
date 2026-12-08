@@ -17,6 +17,7 @@ import {
 	parseNightWindow,
 	type StrategyName,
 	setCostTrackingEnabled as setCostTrackingFlag,
+	setCredentialMaskingEnabled as setCredentialMaskingFlag,
 	TIME_CONSTANTS,
 	ValidationError,
 	validateEndpointUrl,
@@ -199,6 +200,7 @@ export interface ConfigData {
 	force_account_model?: boolean;
 	use_extra_usage?: boolean;
 	cost_tracking_enabled?: boolean;
+	credential_masking_enabled?: boolean;
 	web_search_enabled?: boolean;
 	web_search_max_result_chars?: number;
 	web_search_bypass_header?: boolean;
@@ -1202,6 +1204,20 @@ export class Config extends EventEmitter {
 	setCostTrackingEnabled(value: boolean): void {
 		this.set("cost_tracking_enabled", value);
 		setCostTrackingFlag(this.getCostTrackingEnabled());
+	}
+
+	/** Whether request payloads have credentials masked before storage. */
+	getCredentialMaskingEnabled(): boolean {
+		return this.resolveFlag(this.data.credential_masking_enabled, false).value;
+	}
+
+	getCredentialMaskingEnabledSource(): "file" | "default" {
+		return this.resolveFlag(this.data.credential_masking_enabled, false).source;
+	}
+
+	setCredentialMaskingEnabled(value: boolean): void {
+		this.set("credential_masking_enabled", value);
+		setCredentialMaskingFlag(this.getCredentialMaskingEnabled());
 	}
 
 	/** CLI notification: reload this flag only, keeping other live settings intact. */

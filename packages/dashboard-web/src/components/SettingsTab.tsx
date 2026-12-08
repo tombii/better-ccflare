@@ -2,6 +2,7 @@ import React from "react";
 import { AdvancedSettingsCard } from "./overview/AdvancedSettingsCard";
 import { CacheKeepaliveCard } from "./overview/CacheKeepaliveCard";
 import { CostTrackingCard } from "./overview/CostTrackingCard";
+import { CredentialMaskingCard } from "./overview/CredentialMaskingCard";
 import { DataRetentionCard } from "./overview/DataRetentionCard";
 import { RoutingCard } from "./overview/RoutingCard";
 import { SystemCacheTtlCard } from "./overview/SystemCacheTtlCard";
@@ -17,6 +18,7 @@ export const SettingsTab = React.memo(() => {
 				<SystemCacheTtlCard />
 				<UsageThrottlingCard />
 				<CostTrackingCard />
+				<CredentialMaskingCard />
 				<DataRetentionCard />
 				<AdvancedSettingsCard />
 			</div>
