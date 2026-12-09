@@ -278,6 +278,50 @@ describe("redactCredentialsResponseText", () => {
 		expect(parts.join("")).toBe("[REDACTED]");
 	});
 
+	it("redacts credentials in a truncated, unparseable SSE data line", () => {
+		// The 256 KB capture cut can truncate the final event mid-JSON.
+		const sse =
+			'data: {"type":"message_start","message":{"usage":{"input_tokens":5}}}\n\n' +
+			'data: {"type":"content_block_delta","delta":{"text":"sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789';
+		const result = redactCredentialsResponseText(sse);
+		expect(result).toContain("[REDACTED]");
+		expect(result).not.toContain(
+			"sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789",
+		);
+	});
+
+	it("keeps tool-argument deltas out of the text stream's redistribution", () => {
+		const first =
+			'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"sk-ant-"}}';
+		const second =
+			'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"api03-abcdefghijklmnopqrstuvwxyz0123456789"}}';
+		const partialJson = '{"path":"src/app.ts","content":"hello"}';
+		const tool = `data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":${JSON.stringify(partialJson)}}}`;
+		const result = redactCredentialsResponseText(
+			`${first}\n${second}\n${tool}\n`,
+		);
+		const events = result
+			.split("\n")
+			.filter((line) => line.startsWith("data: "))
+			.map(
+				(line) =>
+					JSON.parse(line.slice(6)) as {
+						delta: { text?: string; partial_json?: string };
+					},
+			);
+		expect((events[0].delta.text ?? "") + (events[1].delta.text ?? "")).toBe(
+			"[REDACTED]",
+		);
+		expect(events[2].delta.partial_json).toBe(partialJson);
+	});
+
+	it("parses data lines with surrounding whitespace", () => {
+		const sse = `data:${" ".repeat(5000)}{"access_token":"opaque-value"}\n\n`;
+		const result = redactCredentialsResponseText(sse);
+		expect(result).not.toContain("opaque-value");
+		expect(result).toContain("[REDACTED]");
+	});
+
 	it("masks named-key secrets in SSE data lines", () => {
 		const sse = 'data: {"access_token":"opaque-value"}\n\n';
 		const result = redactCredentialsResponseText(sse);

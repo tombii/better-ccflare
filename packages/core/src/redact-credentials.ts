@@ -141,6 +141,7 @@ const STREAM_TEXT_KEYS = new Set([
 
 type StringRef = {
 	eventIndex: number;
+	group: string;
 	original: string;
 	set: (value: string) => void;
 };
@@ -148,6 +149,8 @@ type StringRef = {
 function collectStreamTextRefs(
 	value: unknown,
 	eventIndex: number,
+	groupPrefix: string,
+	path: string[],
 	refs: StringRef[],
 	seen: WeakSet<object>,
 ): void {
@@ -158,16 +161,25 @@ function collectStreamTextRefs(
 	if (Array.isArray(value)) {
 		for (let i = 0; i < value.length; i++) {
 			const item = value[i];
+			const itemPath = [...path, String(i)];
 			if (typeof item === "string") {
 				refs.push({
 					eventIndex,
+					group: groupPrefix + itemPath.join("."),
 					original: item,
 					set: (next) => {
 						value[i] = next;
 					},
 				});
 			} else {
-				collectStreamTextRefs(item, eventIndex, refs, seen);
+				collectStreamTextRefs(
+					item,
+					eventIndex,
+					groupPrefix,
+					itemPath,
+					refs,
+					seen,
+				);
 			}
 		}
 		return;
@@ -176,10 +188,12 @@ function collectStreamTextRefs(
 	const obj = value as Record<string, unknown>;
 	for (const key of Object.keys(obj)) {
 		const child = obj[key];
+		const childPath = [...path, key];
 		if (typeof child === "string") {
 			if (STREAM_TEXT_KEYS.has(key)) {
 				refs.push({
 					eventIndex,
+					group: groupPrefix + childPath.join("."),
 					original: child,
 					set: (next) => {
 						obj[key] = next;
@@ -187,7 +201,14 @@ function collectStreamTextRefs(
 				});
 			}
 		} else {
-			collectStreamTextRefs(child, eventIndex, refs, seen);
+			collectStreamTextRefs(
+				child,
+				eventIndex,
+				groupPrefix,
+				childPath,
+				refs,
+				seen,
+			);
 		}
 	}
 }
@@ -195,16 +216,23 @@ function collectStreamTextRefs(
 function maskSse(text: string): string {
 	const lines = text.split("\n");
 	const events: Array<{ lineIndex: number; obj: unknown }> = [];
+	let rewroteUnparseable = false;
 
 	for (let i = 0; i < lines.length; i++) {
-		const match = /^data:\s*(.+?)\s*$/.exec(lines[i]);
-		if (!match) continue;
-		const payload = match[1];
+		const line = lines[i];
+		if (!line.startsWith("data:")) continue;
+		const payload = line.slice(5).trim();
 		if (payload === "[DONE]") continue;
 		try {
 			events.push({ lineIndex: i, obj: JSON.parse(payload) });
 		} catch {
-			// Non-JSON data lines are left untouched.
+			// A truncated final event cannot be parsed, but its raw payload can
+			// still contain a complete credential.
+			const masked = redactCredentialString(payload);
+			if (masked !== payload) {
+				lines[i] = (line.startsWith("data: ") ? "data: " : "data:") + masked;
+				rewroteUnparseable = true;
+			}
 		}
 	}
 
@@ -218,25 +246,50 @@ function maskSse(text: string): string {
 	const refs: StringRef[] = [];
 	const seen = new WeakSet<object>();
 	for (let i = 0; i < events.length; i++) {
-		collectStreamTextRefs(events[i].obj, i, refs, seen);
+		const root = events[i].obj as Record<string, unknown> | null;
+		const rootIndex = typeof root?.index === "number" ? root.index : null;
+		collectStreamTextRefs(
+			events[i].obj,
+			i,
+			`${rootIndex ?? ""}|`,
+			[],
+			refs,
+			seen,
+		);
 	}
 
-	const originalConcat = refs.map((ref) => ref.original).join("");
-	const maskedConcat = redactCredentialString(originalConcat);
-	if (maskedConcat !== originalConcat) {
+	// Concatenating across streams would let a credential's replacement length
+	// shift text into a later event of a different stream, so mask per group.
+	const groups = new Map<string, StringRef[]>();
+	for (const ref of refs) {
+		const group = groups.get(ref.group);
+		if (group) {
+			group.push(ref);
+		} else {
+			groups.set(ref.group, [ref]);
+		}
+	}
+
+	for (const groupRefs of groups.values()) {
+		const originalConcat = groupRefs.map((ref) => ref.original).join("");
+		const maskedConcat = redactCredentialString(originalConcat);
+		if (maskedConcat === originalConcat) continue;
 		let previous = 0;
-		for (let i = 0; i < refs.length; i++) {
+		for (let i = 0; i < groupRefs.length; i++) {
 			const boundary =
-				i === refs.length - 1
+				i === groupRefs.length - 1
 					? maskedConcat.length
-					: Math.min(previous + refs[i].original.length, maskedConcat.length);
-			refs[i].set(maskedConcat.slice(previous, boundary));
-			dirty.add(refs[i].eventIndex);
+					: Math.min(
+							previous + groupRefs[i].original.length,
+							maskedConcat.length,
+						);
+			groupRefs[i].set(maskedConcat.slice(previous, boundary));
+			dirty.add(groupRefs[i].eventIndex);
 			previous = boundary;
 		}
 	}
 
-	if (dirty.size === 0) return text;
+	if (dirty.size === 0 && !rewroteUnparseable) return text;
 
 	for (const eventIndex of dirty) {
 		const event = events[eventIndex];
@@ -258,6 +311,7 @@ export function redactCredentialsResponseText(text: string): string {
 			// Not valid JSON; fall through to the text/SSE paths.
 		}
 	}
-	if (/^data:/m.test(text)) return maskSse(text);
+	if (text.startsWith("data:") || text.includes("\ndata:"))
+		return maskSse(text);
 	return redactCredentialString(text);
 }
