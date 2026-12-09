@@ -560,6 +560,12 @@ export class APIRouter {
 		this.handlers.set("POST:/api/config/cost-tracking/reload", () =>
 			configHandlers.reloadCostTracking(),
 		);
+		this.handlers.set("GET:/api/config/credential-masking", () =>
+			configHandlers.getCredentialMasking(),
+		);
+		this.handlers.set("POST:/api/config/credential-masking", (req) =>
+			configHandlers.setCredentialMasking(req),
+		);
 		this.handlers.set("POST:/api/maintenance/cleanup", () => cleanupHandler());
 		this.handlers.set("GET:/api/system/info", () => systemInfoHandler());
 		this.handlers.set("GET:/api/version/check", () => versionCheckHandler());

@@ -380,7 +380,7 @@ if (isStream && response.body) {
 1. **Base64 Encoding**: Request/response bodies are Base64 encoded; **optional AES-256-GCM encryption at rest is available** via the `PAYLOAD_ENCRYPTION_KEY` environment variable (see [Payload Encryption at Rest](#payload-encryption-at-rest) below)
 2. **Auth Header Stripping**: `authorization`, `x-api-key`, and `cookie` headers are stripped from persisted request payloads (`sanitizeRequestHeaders` in `packages/http-common/src/headers.ts`) so analytics rows never contain client credentials
 3. **Database File Access**: SQLite database file can be read by any process with file system access — encryption at rest mitigates this when enabled
-4. **No Body-Content Sanitization**: Sensitive patterns inside request/response **bodies** (API keys, passwords, PII) are not redacted
+4. **Body-Content Credential Masking (optional)**: When the **Credential masking** setting is enabled (off by default), API keys, access keys and OAuth tokens are replaced with `[REDACTED]` in request bodies before they are forwarded upstream **and** in stored request/response payload bodies. Non-credential PII is still **not** masked (see [Credential Masking](#credential-masking))
 5. **Unlimited Retention**: No automatic cleanup of old request payloads (configurable via `DATA_RETENTION_DAYS`)
 
 ### Payload Encryption at Rest
@@ -407,10 +407,38 @@ When `PAYLOAD_ENCRYPTION_KEY` is set to a 64-character hex string (32 bytes / AE
 - ✅ Read access to the SQLite file by another local user: same
 - ❌ Compromised process: the key is in process memory; encryption-at-rest is not a defense against memory dumps
 
+### Credential Masking
+
+Body-content credential masking is an optional setting, **off by default**. When enabled, recognised credentials are replaced with `[REDACTED]` in request bodies before dispatch and in stored payload bodies.
+
+**Setting**:
+- Toggle on the dashboard **Settings** page, or via `GET` / `POST` `/api/config/credential-masking` (`{"enabled": true}`)
+- Persisted in the config file (`credential_masking_enabled`)
+- Takes effect immediately; no restart required
+
+**Enforcement**:
+- The parsed request body is masked at ingress, before dispatch. This covers every provider, including the `CCFLARE_PASSTHROUGH_ON_EMPTY_POOL` path.
+- The stored request body inherits the masked inbound buffer.
+- Stored response bodies are masked in the payload finalizer before compression/encryption.
+
+**What is detected**:
+- Shape patterns: PEM private keys, JWTs, `sk-ant-`/`sk-`, Google `AIza`, AWS `AKIA`/`ASIA` key IDs, GitHub `gh*_`/`github_pat_`, Slack `xox*`, HuggingFace `hf_`, `npm_`, GitLab `glpat-`, Stripe `sk_live_`, and `Bearer` tokens.
+- Credential-named JSON keys: `apiKey`, `access_token`, `refresh_token`, `client_secret`, `password`, `private_key`, `aws_secret_access_key`, `authorization`, and similar.
+- Usage counters such as `input_tokens`, `output_tokens` and `max_tokens` are explicitly **not** matched.
+
+**Limits**:
+- Heuristics only: novel credential formats, or shapeless secrets stored under an unrecognised key name, pass through.
+- Only string values and string content are masked.
+- An unparseable (non-JSON) request body cannot be masked at ingress.
+- Response bodies are assumed to be textual JSON/SSE; a binary body would be UTF-8 round-tripped.
+- While enabled, the model sees `[REDACTED]` instead of the real secret, so tasks that need the real value will fail.
+
+**Not a substitute for encryption**: credential masking does not protect non-credential content, and it is not a replacement for `PAYLOAD_ENCRYPTION_KEY`, which protects all payload content at rest.
+
 ### PII Considerations
 
 1. **User Prompts**: May contain personal information, proprietary code, or confidential data
-2. **API Keys**: While not stored in payloads, they appear in logs
+2. **API Keys**: Redacted from stored payloads when credential masking is enabled, and from logs via the existing redaction
 3. **Response Content**: Claude's responses may echo back sensitive information
 
 ### Log Retention

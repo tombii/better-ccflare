@@ -48,6 +48,7 @@ export {
 } from "./api-key-limit-window";
 export * from "./auth-failure-events";
 export * from "./cost-tracking";
+export * from "./credential-masking";
 export * from "./extra-usage";
 export * from "./force-account-model";
 export {
@@ -124,6 +125,7 @@ export {
 	type TokenBreakdown,
 } from "./pricing";
 export * from "./probe-backoff";
+export * from "./redact-credentials";
 export * from "./request-events";
 export {
 	type SpendLimitExceededEvt,

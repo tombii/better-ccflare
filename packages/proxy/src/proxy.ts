@@ -3,6 +3,8 @@ import {
 	getCostTrackingEpoch,
 	getModelRates,
 	isCostTrackingEnabled,
+	isCredentialMaskingEnabled,
+	redactCredentialsInPlace,
 	requestEvents,
 	runForceAccountModelExempt,
 	ServiceUnavailableError,
@@ -603,6 +605,14 @@ async function handleProxyRequest(
 	// 3. Prepare request body
 	const { buffer: requestBodyBuffer } = await prepareRequestBody(req);
 	const requestBodyContext = new RequestBodyContext(requestBodyBuffer);
+
+	// 3a. Optionally mask credentials before anything else reads the body. The
+	// mutated parsed body is re-serialized by getBuffer(), which every outbound
+	// path below derives from (modifiedBody || requestBodyContext.getBuffer()).
+	if (isCredentialMaskingEnabled()) {
+		const body = requestBodyContext.getParsedJson();
+		if (body && redactCredentialsInPlace(body)) requestBodyContext.markDirty();
+	}
 
 	// 3b. Optionally inject 1h TTL into system prompt cache_control blocks
 	if (ctx.config.getSystemPromptCacheTtl1h() && requestBodyBuffer) {
