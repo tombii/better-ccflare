@@ -351,26 +351,21 @@ describe("AgentRegistry — model parsing and empty-prompt guard", () => {
 		}
 	});
 
-	describe("symlink dedup (seenRealPaths)", () => {
-		it("loads a symlinked agent file only once", async () => {
-			writeAgent(
-				"agent-real.md",
-				"name: Real Agent\ndescription: test agent",
-				"You are the real agent.",
+	describe("symlink handling", () => {
+		it("does not load symlinked agent files", async () => {
+			const target = path.join(tmpDir, "shared-agent.md");
+			fs.writeFileSync(
+				target,
+				"---\nname: Symlinked Agent\ndescription: test agent\n---\n\nYou are a symlinked agent.",
 			);
-			fs.symlinkSync(
-				path.join(agentsDir, "agent-real.md"),
-				path.join(agentsDir, "agent-alias.md"),
-			);
+			fs.symlinkSync(target, path.join(agentsDir, "agent-symlink.md"));
 
 			const agents = await loadAgents();
-			const matches = agents.filter(
-				(a) => a.id.endsWith(":agent-real") || a.id.endsWith(":agent-alias"),
-			);
+			const matches = agents.filter((a) => a.id.endsWith(":agent-symlink"));
 
-			// Both filenames resolve to the same real path, so only the first
-			// one encountered during directory iteration should be loaded.
-			expect(matches).toHaveLength(1);
+			// Path validation blocks symlinks by default, so the linked file
+			// must not be discovered.
+			expect(matches).toHaveLength(0);
 		});
 
 		it("loads both agents when their real paths differ", async () => {

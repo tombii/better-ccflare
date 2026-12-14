@@ -334,7 +334,7 @@ export function validatePath(
 	}
 
 	const checkSymlinks = options.checkSymlinks !== false;
-	const blockSymlinks = options.blockSymlinks === true;
+	const blockSymlinks = options.blockSymlinks !== false;
 	const maxDecodeIterations =
 		options.maxUrlDecodeIterations || MAX_DECODE_ITERATIONS;
 
