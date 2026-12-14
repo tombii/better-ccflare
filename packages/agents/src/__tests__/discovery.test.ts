@@ -417,13 +417,15 @@ describe("AgentRegistry — global agents directory validation", () => {
 		fs.rmSync(scratchDir, { recursive: true, force: true });
 	});
 
-	function makeRegistry(): AgentRegistry {
+	function makeRegistry(agentsDir: string = globalAgentsDir): AgentRegistry {
 		return new AgentRegistry(
 			undefined,
 			new WorkspacePersistence({
 				workspacesFile: path.join(scratchDir, "test-workspaces.json"),
+				// Never migrate the developer's real ~/.ccflare workspaces.
+				legacyWorkspacesFile: path.join(scratchDir, "legacy-workspaces.json"),
 			}),
-			globalAgentsDir,
+			agentsDir,
 		);
 	}
 
@@ -479,6 +481,75 @@ describe("AgentRegistry — global agents directory validation", () => {
 		fs.symlinkSync(target, path.join(globalAgentsDir, "linked-agent.md"));
 
 		const registry = makeRegistry();
+		await registry.refresh();
+
+		expect(
+			(await registry.getAgents()).find((a) => a.id === "linked-agent"),
+		).toBeUndefined();
+	});
+
+	it("loads agents when the global agents directory is itself a symlink", async () => {
+		// The real directory is outside the default allowlist; only the link
+		// passed as the global dir could allow it, so the resolved realpath
+		// must be what gets allowlisted.
+		const realAgentsDir = path.join(scratchDir, "real-agents");
+		fs.mkdirSync(realAgentsDir);
+		fs.writeFileSync(
+			path.join(realAgentsDir, "dir-linked-agent.md"),
+			"---\nname: Dir Linked Agent\ndescription: reached via a linked dir\n---\n\nYou are dir-linked.",
+		);
+		const linkedGlobalDir = path.join(scratchDir, "linked-agents");
+		fs.symlinkSync(realAgentsDir, linkedGlobalDir);
+
+		const registry = makeRegistry(linkedGlobalDir);
+		await registry.refresh();
+
+		const agent = (await registry.getAgents()).find(
+			(a) => a.id === "dir-linked-agent",
+		);
+		expect(agent).toBeDefined();
+		expect(agent?.name).toBe("Dir Linked Agent");
+	});
+
+	it("loads a file symlink inside a symlinked global agents directory", async () => {
+		const realAgentsDir = path.join(scratchDir, "real-agents");
+		const sharedDir = path.join(realAgentsDir, "shared");
+		fs.mkdirSync(sharedDir, { recursive: true });
+		fs.writeFileSync(
+			path.join(sharedDir, "real-agent.md"),
+			"---\nname: Nested Linked Agent\ndescription: file link under a linked dir\n---\n\nYou are nested-linked.",
+		);
+		fs.symlinkSync(
+			path.join(sharedDir, "real-agent.md"),
+			path.join(realAgentsDir, "linked-agent.md"),
+		);
+		const linkedGlobalDir = path.join(scratchDir, "linked-agents");
+		fs.symlinkSync(realAgentsDir, linkedGlobalDir);
+
+		const registry = makeRegistry(linkedGlobalDir);
+		await registry.refresh();
+
+		const agent = (await registry.getAgents()).find(
+			(a) => a.id === "linked-agent",
+		);
+		expect(agent).toBeDefined();
+		expect(agent?.name).toBe("Nested Linked Agent");
+	});
+
+	it("still rejects a file symlink escaping a symlinked global agents directory", async () => {
+		const realAgentsDir = path.join(scratchDir, "real-agents");
+		fs.mkdirSync(realAgentsDir);
+		const linkedGlobalDir = path.join(scratchDir, "linked-agents");
+		fs.symlinkSync(realAgentsDir, linkedGlobalDir);
+
+		const outsideTarget = path.join(scratchDir, "outside-agent.md");
+		fs.writeFileSync(
+			outsideTarget,
+			"---\nname: Escaping Agent\ndescription: symlinked outside\n---\n\nYou are escaping.",
+		);
+		fs.symlinkSync(outsideTarget, path.join(realAgentsDir, "linked-agent.md"));
+
+		const registry = makeRegistry(linkedGlobalDir);
 		await registry.refresh();
 
 		expect(

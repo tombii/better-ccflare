@@ -280,8 +280,12 @@ export class AgentRegistry {
 		const seenIds = new Set<string>();
 		const seenRealPaths = new Set<string>();
 
-		// Load global agents
-		const globalDir = this.agentsDirectoryOverride ?? getAgentsDirectory();
+		// Load global agents. A symlinked global dir (e.g. dotfiles) must be
+		// read and allowlisted through its real target, otherwise resolved
+		// file realpaths fall outside the allowlisted symlink path.
+		const globalDir = this.resolveSymlinkTarget(
+			this.agentsDirectoryOverride ?? getAgentsDirectory(),
+		);
 		if (existsSync(globalDir)) {
 			try {
 				const files = await readdir(globalDir);
