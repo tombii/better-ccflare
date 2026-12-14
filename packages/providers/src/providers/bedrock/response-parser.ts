@@ -2,6 +2,10 @@ import { Logger } from "@better-ccflare/logger";
 
 const log = new Logger("BedrockResponseParser");
 
+type ClaudeResponseContentBlock =
+	| { type: "text"; text: string }
+	| { type: "tool_use"; id?: string; name?: string; input: unknown };
+
 /**
  * Bedrock Converse API response structure
  *
@@ -12,7 +16,16 @@ export interface BedrockConverseResponse {
 	output: {
 		message: {
 			role: string;
-			content: Array<{ type: string; text?: string; [key: string]: unknown }>;
+			content: Array<{
+				type?: string;
+				text?: string;
+				toolUse?: {
+					toolUseId?: string;
+					name?: string;
+					input?: unknown;
+				};
+				[key: string]: unknown;
+			}>;
 		};
 	};
 	stopReason: string;
@@ -34,10 +47,11 @@ export interface BedrockConverseResponse {
  * to native Claude API responses.
  *
  * Transformation mapping:
- * - output.message.content → content (1:1 array mapping, preserves text and tool blocks)
+ * - output.message.content text/toolUse blocks → Anthropic text/tool_use blocks
  * - stopReason → stop_reason
  * - usage.inputTokens → usage.input_tokens
  * - usage.outputTokens → usage.output_tokens
+ * - cache token counts → cache_read_input_tokens / cache_creation_input_tokens
  * - AWS-specific metadata dropped entirely (no additionalModelResponseFields, metrics.latencyMs)
  *
  * Error handling:
@@ -84,22 +98,51 @@ export async function transformNonStreamingResponse(
 		const json = (await clone.json()) as BedrockConverseResponse;
 
 		// Extract fields from Bedrock format
-		const content = json.output?.message?.content || [];
+		const bedrockContent = json.output?.message?.content || [];
 		const stopReason = json.stopReason;
 		const usage = json.usage;
+
+		// Claude clients cannot consume Bedrock's content-block shapes.
+		const content = bedrockContent.flatMap(
+			(block): ClaudeResponseContentBlock[] => {
+				if (typeof block.text === "string") {
+					return [{ type: "text", text: block.text }];
+				}
+				if (block.toolUse) {
+					return [
+						{
+							type: "tool_use",
+							id: block.toolUse.toolUseId,
+							name: block.toolUse.name,
+							input: block.toolUse.input ?? {},
+						},
+					];
+				}
+				log.warn(
+					`Dropping unsupported Bedrock response content block: ${Object.keys(block).join(", ")}`,
+				);
+				return [];
+			},
+		);
 
 		// Transform to Claude Messages API format
 		const claudeResponse = {
 			id: `msg_${crypto.randomUUID().replace(/-/g, "")}`,
 			type: "message",
 			role: "assistant",
-			content: content, // 1:1 mapping, preserve as-is
+			content,
 			model: json.model || "claude-bedrock",
 			stop_reason: stopReason,
 			usage: usage
 				? {
 						input_tokens: usage.inputTokens,
 						output_tokens: usage.outputTokens,
+						...(usage.cacheReadInputTokens !== undefined
+							? { cache_read_input_tokens: usage.cacheReadInputTokens }
+							: {}),
+						...(usage.cacheWriteInputTokens !== undefined
+							? { cache_creation_input_tokens: usage.cacheWriteInputTokens }
+							: {}),
 					}
 				: undefined,
 		};

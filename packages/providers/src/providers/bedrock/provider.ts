@@ -57,6 +57,7 @@ interface BedrockStreamUsage {
 	output_tokens?: number;
 	cache_write_input_tokens?: number;
 	cache_read_input_tokens?: number;
+	cache_creation_input_tokens?: number;
 }
 
 /**
@@ -741,7 +742,10 @@ export class BedrockProvider extends BaseProvider implements Provider {
 			// Calculate token counts
 			const inputTokens = usage.inputTokens ?? usage.input_tokens ?? 0;
 			const cacheWriteTokens =
-				usage.cacheWriteInputTokens ?? usage.cache_write_input_tokens ?? 0;
+				usage.cacheWriteInputTokens ??
+				usage.cache_write_input_tokens ??
+				usage.cache_creation_input_tokens ??
+				0;
 			const cacheReadTokens =
 				usage.cacheReadInputTokens ?? usage.cache_read_input_tokens ?? 0;
 			const outputTokens = usage.outputTokens ?? usage.output_tokens ?? 0;
@@ -888,7 +892,10 @@ export class BedrockProvider extends BaseProvider implements Provider {
 			// Calculate token counts (same logic as extractUsageInfo)
 			const inputTokens = usage.inputTokens || usage.input_tokens || 0;
 			const cacheWriteTokens =
-				usage.cacheWriteInputTokens || usage.cache_write_input_tokens || 0;
+				usage.cacheWriteInputTokens ||
+				usage.cache_write_input_tokens ||
+				usage.cache_creation_input_tokens ||
+				0;
 			const cacheReadTokens =
 				usage.cacheReadInputTokens || usage.cache_read_input_tokens || 0;
 			const outputTokens = usage.outputTokens || usage.output_tokens || 0;

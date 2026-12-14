@@ -5,6 +5,7 @@ process.env.CF_PRICING_OFFLINE = "1";
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import * as core from "@better-ccflare/core";
 import { BedrockProvider } from "../provider";
+import { transformNonStreamingResponse } from "../response-parser";
 
 const MODEL = "claude-sonnet-4-5-20250929";
 
@@ -109,6 +110,84 @@ describe("BedrockProvider usage cost — model passed to estimateCostUSD", () =>
 		expect(models).not.toContain("bedrock");
 		expect(usage?.model).toBe(MODEL);
 		expect(usage?.costUsd).toBe(1.5);
+	});
+
+	it("prices streaming cache tokens from the synthesized Claude keys", async () => {
+		estimateSpy = spyOn(core, "estimateCostUSD").mockResolvedValue(1.5);
+		const provider = new BedrockProvider();
+
+		const usage = await provider.parseUsage(
+			sseResponse([
+				{
+					event: "message_start",
+					data: {
+						type: "message_start",
+						message: { model: MODEL, usage: {} },
+					},
+				},
+				{
+					event: "message_delta",
+					data: {
+						type: "message_delta",
+						usage: {
+							input_tokens: 1000,
+							output_tokens: 500,
+							cache_read_input_tokens: 200,
+							cache_creation_input_tokens: 100,
+						},
+					},
+				},
+				{ event: "message_stop", data: { type: "message_stop" } },
+			]),
+		);
+
+		expect(estimateSpy).toHaveBeenCalledWith(
+			MODEL,
+			expect.objectContaining({
+				inputTokens: 1000,
+				outputTokens: 500,
+				cacheReadInputTokens: 200,
+				cacheCreationInputTokens: 100,
+			}),
+		);
+		expect(usage?.promptTokens).toBe(1300);
+		expect(usage?.totalTokens).toBe(1800);
+	});
+
+	it("prices non-streaming cache tokens preserved by the response transform", async () => {
+		estimateSpy = spyOn(core, "estimateCostUSD").mockResolvedValue(1.5);
+		const provider = new BedrockProvider();
+
+		const transformed = await transformNonStreamingResponse(
+			jsonResponse({
+				output: {
+					message: { role: "assistant", content: [{ text: "hi" }] },
+				},
+				stopReason: "end_turn",
+				usage: {
+					inputTokens: 1000,
+					outputTokens: 500,
+					totalTokens: 1800,
+					cacheReadInputTokens: 200,
+					cacheWriteInputTokens: 100,
+				},
+				model: MODEL,
+			}),
+		);
+
+		const usage = await provider.extractUsageInfo(transformed);
+
+		expect(estimateSpy).toHaveBeenCalledWith(
+			MODEL,
+			expect.objectContaining({
+				inputTokens: 1000,
+				outputTokens: 500,
+				cacheReadInputTokens: 200,
+				cacheCreationInputTokens: 100,
+			}),
+		);
+		expect(usage?.promptTokens).toBe(1300);
+		expect(usage?.totalTokens).toBe(1800);
 	});
 
 	it("leaves cost undefined and skips pricing when no model id is available", async () => {
