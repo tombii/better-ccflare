@@ -4,7 +4,14 @@
  * its parent directory 0755 — world-readable. Both must be owner-only.
  */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	rmSync,
+	statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseOperations } from "../database-operations";
@@ -40,6 +47,25 @@ describe("SQLite file permissions", () => {
 						expect(hasGroupOrOtherAccess(`${dbPath}${suffix}`)).toBe(false);
 					}
 				}
+			} finally {
+				await db.dispose();
+			}
+		},
+	);
+
+	it.skipIf(process.platform === "win32")(
+		"tightens an existing group/other-readable directory on open",
+		async () => {
+			// Upgraded installs already have the directory, so mkdirSync's mode
+			// never applies. Opening the DB must tighten it.
+			const dbDir = join(root, "existing");
+			mkdirSync(dbDir);
+			chmodSync(dbDir, 0o755);
+			expect(hasGroupOrOtherAccess(dbDir)).toBe(true); // precondition
+
+			const db = new DatabaseOperations(join(dbDir, "better-ccflare.db"));
+			try {
+				expect(hasGroupOrOtherAccess(dbDir)).toBe(false);
 			} finally {
 				await db.dispose();
 			}

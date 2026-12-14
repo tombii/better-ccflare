@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { chmodSync, mkdirSync } from "node:fs";
+import { mkdirSync, statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { RuntimeConfig } from "@better-ccflare/config";
@@ -40,6 +40,7 @@ import {
 	BunSqlAdapter,
 	PG_CLIENT_QUERY_TIMEOUT_MS,
 } from "./adapters/bun-sql-adapter";
+import { chmodOwnerOnly, restrictDbFilePermissions } from "./file-permissions";
 import { EMBEDDED_INCREMENTAL_VACUUM_WORKER_CODE } from "./inline-incremental-vacuum-worker";
 import { EMBEDDED_VACUUM_WORKER_CODE } from "./inline-vacuum-worker";
 import { ensureSchema, runMigrations } from "./migrations";
@@ -383,23 +384,6 @@ const TABLE_ROW_COUNTS_TTL_MS = 60_000;
  * Supports both SQLite (default) and PostgreSQL (via DATABASE_URL env var).
  * All public methods are async to support both backends.
  */
-/**
- * Restrict a SQLite database file and its WAL/SHM siblings to owner-only.
- * The DB stores OAuth tokens and provider keys, but SQLite creates files
- * 0644 under a default umask. Best-effort: chmod is unsupported on Windows
- * and some filesystems, and a sibling may not exist yet (ENOENT).
- */
-function restrictDbFilePermissions(dbPath: string): void {
-	if (process.platform === "win32") return;
-	for (const file of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
-		try {
-			chmodSync(file, 0o600);
-		} catch {
-			// Sibling absent or filesystem doesn't support permissions.
-		}
-	}
-}
-
 export class DatabaseOperations implements StrategyStore, Disposable {
 	private adapter: BunSqlAdapter;
 	/** Raw bun:sqlite Database — only set in SQLite mode */
@@ -624,6 +608,10 @@ export class DatabaseOperations implements StrategyStore, Disposable {
 			// tokens and provider keys.
 			const dir = dirname(resolvedPath);
 			mkdirSync(dir, { recursive: true, mode: 0o700 });
+			// mkdirSync's mode only applies to a newly created directory, so
+			// tighten an upgraded install's existing one too. Skip shared
+			// world-writable dirs (e.g. /tmp), where chmod would be disruptive.
+			if ((statSync(dir).mode & 0o002) === 0) chmodOwnerOnly(dir, 0o700);
 
 			this.sqliteDb = new Database(resolvedPath, { create: true });
 			restrictDbFilePermissions(resolvedPath);
