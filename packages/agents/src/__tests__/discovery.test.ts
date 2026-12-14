@@ -389,3 +389,108 @@ describe("AgentRegistry — model parsing and empty-prompt guard", () => {
 		});
 	});
 });
+
+/**
+ * The global agents directory (`~/.claude/agents`) is outside every default
+ * path-validator allowlist entry (better-ccflare config dir, process.cwd(),
+ * tmpdir), so loading must explicitly allow it.
+ *
+ * `os.homedir()` ignores runtime `HOME` changes under Bun, so the registry
+ * takes an injectable directory for tests. The fixture lives directly under
+ * the real homedir — outside the config dir, cwd and tmpdir — which mirrors
+ * the production layout where the global dir is not otherwise allowlisted.
+ */
+describe("AgentRegistry — global agents directory validation", () => {
+	let scratchDir: string;
+	let globalAgentsDir: string;
+
+	beforeEach(() => {
+		scratchDir = fs.mkdtempSync(
+			path.join(os.homedir(), ".bcf-discovery-global-test-"),
+		);
+		globalAgentsDir = path.join(scratchDir, ".claude", "agents");
+		fs.mkdirSync(globalAgentsDir, { recursive: true });
+	});
+
+	afterEach(() => {
+		fs.rmSync(scratchDir, { recursive: true, force: true });
+	});
+
+	function makeRegistry(): AgentRegistry {
+		return new AgentRegistry(
+			undefined,
+			new WorkspacePersistence({
+				workspacesFile: path.join(scratchDir, "test-workspaces.json"),
+			}),
+			globalAgentsDir,
+		);
+	}
+
+	it("loads a global agent even though its directory is outside cwd and tmpdir", async () => {
+		fs.writeFileSync(
+			path.join(globalAgentsDir, "global-agent.md"),
+			"---\nname: Global Agent\ndescription: loaded from the global dir\n---\n\nYou are a global agent.",
+		);
+
+		const registry = makeRegistry();
+		await registry.refresh();
+
+		const agent = (await registry.getAgents()).find(
+			(a) => a.id === "global-agent",
+		);
+		expect(agent).toBeDefined();
+		expect(agent?.source).toBe("global");
+		expect(agent?.name).toBe("Global Agent");
+	});
+
+	it("still rejects a global agent file reached through a symlink", async () => {
+		const target = path.join(scratchDir, "real-agent.md");
+		fs.writeFileSync(
+			target,
+			"---\nname: Linked Agent\ndescription: symlinked\n---\n\nYou are linked.",
+		);
+		fs.symlinkSync(target, path.join(globalAgentsDir, "linked-agent.md"));
+
+		const registry = makeRegistry();
+		await registry.refresh();
+
+		expect(
+			(await registry.getAgents()).find((a) => a.id === "linked-agent"),
+		).toBeUndefined();
+	});
+});
+
+/**
+ * Workspace paths come from the request system prompt (via
+ * `extractAgentDirectories` in agent-interceptor.ts), i.e. remote
+ * client-controlled input. `registerWorkspace` therefore keeps the default
+ * allowlist instead of trusting the reported directory; this test documents
+ * that deliberate rejection so a future change has to reconsider it.
+ */
+describe("AgentRegistry — workspace path trust boundary", () => {
+	let outsideDir: string;
+
+	beforeEach(() => {
+		outsideDir = fs.mkdtempSync(
+			path.join(os.homedir(), ".bcf-workspace-reject-test-"),
+		);
+	});
+
+	afterEach(() => {
+		fs.rmSync(outsideDir, { recursive: true, force: true });
+	});
+
+	it("rejects a client-reported workspace outside the default allowlist", async () => {
+		const registry = new AgentRegistry(
+			undefined,
+			new WorkspacePersistence({
+				workspacesFile: path.join(outsideDir, "test-workspaces.json"),
+			}),
+		);
+
+		await expect(registry.registerWorkspace(outsideDir)).rejects.toThrow(
+			/outside allowed directories/,
+		);
+		expect(registry.getWorkspaces()).toHaveLength(0);
+	});
+});

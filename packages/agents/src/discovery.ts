@@ -75,14 +75,17 @@ export class AgentRegistry {
 	private workspaces: Map<string, AgentWorkspace> = new Map();
 	private initialized = false;
 	private readonly manifestPathOverride?: string;
+	private readonly agentsDirectoryOverride?: string;
 	private workspacePersistence: WorkspacePersistence;
 
 	constructor(
 		manifestPathOverride?: string,
 		persistence: WorkspacePersistence = workspacePersistence,
+		agentsDirectoryOverride?: string,
 	) {
 		this.manifestPathOverride = manifestPathOverride;
 		this.workspacePersistence = persistence;
+		this.agentsDirectoryOverride = agentsDirectoryOverride;
 	}
 
 	/**
@@ -258,7 +261,7 @@ export class AgentRegistry {
 		const seenRealPaths = new Set<string>();
 
 		// Load global agents
-		const globalDir = getAgentsDirectory();
+		const globalDir = this.agentsDirectoryOverride ?? getAgentsDirectory();
 		if (existsSync(globalDir)) {
 			try {
 				const files = await readdir(globalDir);
@@ -275,7 +278,14 @@ export class AgentRegistry {
 					}
 					seenRealPaths.add(realPath);
 
-					const agent = await this.loadAgentFromFile(filePath, "global");
+					// The global dir (~/.claude/agents) is outside every default
+					// allowlist entry (config dir, cwd, tmpdir) — allow it explicitly.
+					const agent = await this.loadAgentFromFile(
+						filePath,
+						"global",
+						undefined,
+						[globalDir],
+					);
 
 					if (agent) {
 						if (seenIds.has(agent.id)) {
