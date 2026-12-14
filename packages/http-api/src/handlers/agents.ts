@@ -130,6 +130,9 @@ export function createAgentPreferenceUpdateHandler(
 			});
 		} catch (error) {
 			log.error("Error updating agent preference:", error);
+			if (error instanceof SyntaxError) {
+				return errorResponse(BadRequest("Invalid JSON body"));
+			}
 			if (error instanceof HttpError) {
 				return jsonResponse({ error: error.message }, error.status);
 			}
@@ -253,6 +256,10 @@ export function createBulkAgentPreferenceUpdateHandler(
 			});
 		} catch (error) {
 			log.error("Error updating agent preferences in bulk:", error);
+
+			if (error instanceof SyntaxError) {
+				return errorResponse(BadRequest("Invalid JSON body"));
+			}
 
 			if (isClientError(error)) {
 				return errorResponse(error);

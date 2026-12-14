@@ -131,6 +131,20 @@ describe("createAgentPreferenceUpdateHandler write persistence", () => {
 		gate.resolve();
 		expect((await responsePromise).status).toBe(200);
 	});
+
+	it("returns 400 for a malformed JSON body", async () => {
+		const handler = makeHandler(async () => {});
+		const res = await handler(
+			new Request("http://x/api/agents/a1/preference", {
+				method: "POST",
+				body: "not-json",
+			}),
+			"a1",
+		);
+		expect(res.status).toBe(400);
+		const body = (await res.json()) as { error?: string };
+		expect(body.error).toBe("Invalid JSON body");
+	});
 });
 
 describe("createBulkAgentPreferenceUpdateHandler error mapping", () => {
@@ -197,6 +211,19 @@ describe("createBulkAgentPreferenceUpdateHandler error mapping", () => {
 		} finally {
 			getAgents.mockRestore();
 		}
+	});
+
+	it("returns 400 for a malformed JSON body", async () => {
+		const handler = makeHandler(async () => {});
+		const res = await handler(
+			new Request("http://x/api/agents/bulk-preference", {
+				method: "POST",
+				body: "not-json",
+			}),
+		);
+		expect(res.status).toBe(400);
+		const body = (await res.json()) as { error?: string };
+		expect(body.error).toBe("Invalid JSON body");
 	});
 });
 
