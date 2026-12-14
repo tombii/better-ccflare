@@ -14,6 +14,7 @@ import {
 	PROVIDER_NAMES,
 	requiresSessionDurationTracking,
 } from "@better-ccflare/types";
+import { fireAndForget } from "./fire-and-forget";
 import { isPeekAvailable } from "./peek-availability";
 import { codexWindowHasReset } from "./session-window-reset";
 
@@ -200,7 +201,11 @@ export class SessionDrainSoonestStrategy implements LoadBalancingStrategy {
 						? `Session expired for account ${account.name} due to ${resetReason}, starting new session`
 						: `Starting new session for account ${account.name}`,
 				);
-				this.store.resetAccountSession(account.id, now);
+				fireAndForget(
+					this.store.resetAccountSession(account.id, now),
+					this.log,
+					`reset session for account ${account.name}`,
+				);
 
 				account.session_start = now;
 				account.session_request_count = 0;
@@ -321,7 +326,11 @@ export class SessionDrainSoonestStrategy implements LoadBalancingStrategy {
 					this.log.info(
 						`Unpausing account ${candidate.name} due to auto-fallback reactivation`,
 					);
-					this.store.resumeAccount(candidate.id);
+					fireAndForget(
+						this.store.resumeAccount(candidate.id),
+						this.log,
+						`resume account ${candidate.name}`,
+					);
 					candidate.paused = false;
 					availabilityCache.delete(candidate.id);
 				} else {
