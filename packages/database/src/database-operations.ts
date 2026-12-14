@@ -1325,7 +1325,7 @@ OAuth tokens will need to be re-authenticated.
 		return withDatabaseRetry(
 			async () => {
 				const changes = await this.accounts.clearRateLimitState(accountId);
-				return changes >= 0;
+				return changes > 0;
 			},
 			this.retryConfig,
 			"forceResetAccountRateLimit",
