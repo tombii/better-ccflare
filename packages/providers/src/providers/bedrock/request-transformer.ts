@@ -1,10 +1,46 @@
 import type {
+	ContentBlock,
 	ConverseStreamCommandInput,
 	Message,
+	Tool,
+	ToolChoice,
+	ToolConfiguration,
+	ToolResultContentBlock,
+	ToolUseBlock,
 } from "@aws-sdk/client-bedrock-runtime";
 import { Logger } from "@better-ccflare/logger";
 
 const log = new Logger("BedrockRequestTransformer");
+
+/**
+ * Bedrock's JSON document type (the SDK doesn't export its alias).
+ */
+type BedrockDocument = NonNullable<ToolUseBlock["input"]>;
+
+/**
+ * Claude Messages API content block (only the fields we translate)
+ */
+export interface ClaudeContentBlock {
+	type: string;
+	text?: string;
+	// tool_use
+	id?: string;
+	name?: string;
+	input?: Record<string, unknown>;
+	// tool_result
+	tool_use_id?: string;
+	content?: string | ClaudeContentBlock[];
+	is_error?: boolean;
+}
+
+/**
+ * Claude Messages API tool definition
+ */
+export interface ClaudeTool {
+	name: string;
+	description?: string;
+	input_schema: Record<string, unknown>;
+}
 
 /**
  * Claude Messages API request format
@@ -13,7 +49,7 @@ export interface ClaudeRequest {
 	model: string;
 	messages: Array<{
 		role: string;
-		content: string | Array<{ type: string; text?: string }>;
+		content: string | ClaudeContentBlock[];
 	}>;
 	max_tokens: number;
 	temperature?: number;
@@ -23,6 +59,8 @@ export interface ClaudeRequest {
 	system?: string | Array<{ type: string; text: string }>;
 	metadata?: unknown;
 	stream?: boolean;
+	tools?: ClaudeTool[];
+	tool_choice?: { type: string; name?: string };
 }
 
 /**
@@ -38,6 +76,112 @@ export interface BedrockConverseInput {
 		topP?: number;
 		stopSequences?: string[];
 	};
+	toolConfig?: ToolConfiguration;
+}
+
+/**
+ * Map Anthropic tool definitions to a Bedrock toolConfig.
+ * Returns undefined when there are no tools so the field is omitted.
+ */
+function transformToolConfig(
+	claudeRequest: ClaudeRequest,
+): ToolConfiguration | undefined {
+	const tools: Tool[] = (claudeRequest.tools ?? []).map((tool) => ({
+		toolSpec: {
+			name: tool.name,
+			description: tool.description,
+			inputSchema: {
+				json: tool.input_schema as BedrockDocument,
+			},
+		},
+	}));
+
+	if (tools.length === 0) {
+		return undefined;
+	}
+
+	const toolChoice = transformToolChoice(claudeRequest.tool_choice);
+	return toolChoice ? { tools, toolChoice } : { tools };
+}
+
+/**
+ * Anthropic tool_choice → Bedrock toolChoice. "none" and unknown types have no
+ * clean Converse equivalent, so they are omitted (model decides).
+ */
+function transformToolChoice(
+	toolChoice: ClaudeRequest["tool_choice"],
+): ToolChoice | undefined {
+	if (!toolChoice) {
+		return undefined;
+	}
+	switch (toolChoice.type) {
+		case "auto":
+			return { auto: {} };
+		case "any":
+			return { any: {} };
+		case "tool":
+			return toolChoice.name ? { tool: { name: toolChoice.name } } : undefined;
+		default:
+			return undefined;
+	}
+}
+
+function transformToolResultContent(
+	content: string | ClaudeContentBlock[] | undefined,
+): ToolResultContentBlock[] {
+	if (typeof content === "string") {
+		return [{ text: content }];
+	}
+	if (!Array.isArray(content) || content.length === 0) {
+		return [{ text: "" }];
+	}
+	return content.map((block) =>
+		block.type === "text" && typeof block.text === "string"
+			? { text: block.text }
+			: // Unmappable (e.g. image) content is preserved as JSON text rather
+				// than dropped, so the model still sees the tool result.
+				{ text: JSON.stringify(block) },
+	);
+}
+
+function transformContentBlock(block: ClaudeContentBlock): ContentBlock | null {
+	if (block.type === "text") {
+		if (typeof block.text !== "string" || block.text.trim().length === 0) {
+			return null;
+		}
+		return { text: block.text.trim() };
+	}
+
+	if (block.type === "tool_use") {
+		if (!block.id || !block.name) {
+			log.warn("Dropping tool_use block without id or name");
+			return null;
+		}
+		return {
+			toolUse: {
+				toolUseId: block.id,
+				name: block.name,
+				input: (block.input ?? {}) as BedrockDocument,
+			},
+		};
+	}
+
+	if (block.type === "tool_result") {
+		if (!block.tool_use_id) {
+			log.warn("Dropping tool_result block without tool_use_id");
+			return null;
+		}
+		return {
+			toolResult: {
+				toolUseId: block.tool_use_id,
+				content: transformToolResultContent(block.content),
+				...(block.is_error ? { status: "error" as const } : {}),
+			},
+		};
+	}
+
+	log.warn(`Unsupported content block type "${block.type}", dropping`);
+	return null;
 }
 
 /**
@@ -51,11 +195,19 @@ export interface BedrockConverseInput {
  * - top_p → inferenceConfig.topP
  * - stop_sequences → inferenceConfig.stopSequences
  * - system → system (array format: [{ text: string }])
+ * - tools → toolConfig.tools
+ * - tool_choice → toolConfig.toolChoice (only auto/any/tool)
  *
  * Unsupported parameters (stripped with warnings):
  * - top_k - Bedrock doesn't support
  * - metadata - Not supported
  * - stream - Handled separately, not in transformation
+ *
+ * Content blocks:
+ * - text → { text }
+ * - tool_use → { toolUse: { toolUseId, name, input } }
+ * - tool_result → { toolResult: { toolUseId, content, status? } }
+ * - any other block type is dropped with a warning
  *
  * @param claudeRequest - Claude Messages API request
  * @returns Bedrock Converse API input (modelId added separately)
@@ -84,10 +236,9 @@ export function transformMessagesRequest(
 	}
 
 	// Transform messages to Bedrock format
-	// Bedrock requires content to be an array of { text: string } objects
 	const transformedMessages: Message[] = [];
 	for (const [index, msg] of claudeRequest.messages.entries()) {
-		let content: Array<{ text: string }> = [];
+		let content: ContentBlock[] = [];
 
 		if (typeof msg.content === "string") {
 			// Simple string content
@@ -96,15 +247,9 @@ export function transformMessagesRequest(
 				content = [{ text }];
 			}
 		} else if (Array.isArray(msg.content)) {
-			// Array of content blocks - extract non-empty text blocks only
 			content = msg.content
-				.filter(
-					(block) =>
-						block.type === "text" &&
-						typeof block.text === "string" &&
-						block.text.trim().length > 0,
-				)
-				.map((block) => ({ text: (block.text as string).trim() }));
+				.map(transformContentBlock)
+				.filter((block): block is ContentBlock => block !== null);
 		} else {
 			log.warn(
 				`Unexpected message content type at index ${index}: ${typeof msg.content}, dropping message`,
@@ -128,7 +273,7 @@ export function transformMessagesRequest(
 
 	if (transformedMessages.length === 0) {
 		throw new Error(
-			"All messages were empty or contained only non-text content and were dropped. Bedrock requires at least one non-empty message.",
+			"All messages were empty or contained only unsupported content and were dropped. Bedrock requires at least one non-empty message.",
 		);
 	}
 
@@ -141,6 +286,7 @@ export function transformMessagesRequest(
 			topP: claudeRequest.top_p,
 			stopSequences: claudeRequest.stop_sequences,
 		},
+		toolConfig: transformToolConfig(claudeRequest),
 	};
 }
 
