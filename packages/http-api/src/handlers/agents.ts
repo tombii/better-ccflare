@@ -238,8 +238,8 @@ export function createBulkAgentPreferenceUpdateHandler(
 		} catch (error) {
 			log.error("Error updating agent preferences in bulk:", error);
 
-			if (error instanceof Error) {
-				return errorResponse(BadRequest(error.message));
+			if (error instanceof HttpError) {
+				return errorResponse(error);
 			}
 
 			return jsonResponse({ error: "Failed to update agent preferences" }, 500);

@@ -1,9 +1,14 @@
-import { describe, expect, it, mock } from "bun:test";
+import { describe, expect, it, mock, spyOn } from "bun:test";
+import { agentRegistry } from "@better-ccflare/agents";
+import { BadRequest } from "@better-ccflare/http-common";
 import {
 	createAccountForceResetRateLimitHandler,
 	createAccountPriorityUpdateHandler,
 } from "../accounts";
-import { createAgentPreferenceUpdateHandler } from "../agents";
+import {
+	createAgentPreferenceUpdateHandler,
+	createBulkAgentPreferenceUpdateHandler,
+} from "../agents";
 import { createOAuthInitHandler } from "../oauth";
 
 /**
@@ -124,6 +129,58 @@ describe("createAgentPreferenceUpdateHandler write persistence", () => {
 		expect(responded).toBe(false);
 		gate.resolve();
 		expect((await responsePromise).status).toBe(200);
+	});
+});
+
+describe("createBulkAgentPreferenceUpdateHandler error mapping", () => {
+	const makeHandler = (setBulkAgentPreferences: () => Promise<void>) => {
+		const dbOps = {
+			setBulkAgentPreferences: mock(setBulkAgentPreferences),
+		};
+		return createBulkAgentPreferenceUpdateHandler(dbOps as never, undefined);
+	};
+	const call = (handler: ReturnType<typeof makeHandler>) =>
+		handler(
+			new Request("http://x/api/agents/bulk-preference", {
+				method: "POST",
+				body: JSON.stringify({ model: "claude-sonnet-4-5" }),
+			}),
+		);
+
+	it("returns a generic 500 when the write rejects instead of leaking the DB error", async () => {
+		const getAgents = spyOn(agentRegistry, "getAgents").mockResolvedValueOnce([
+			{ id: "a1" } as never,
+		]);
+		try {
+			const handler = makeHandler(() =>
+				Promise.reject(new Error("db write exploded")),
+			);
+			const rejections = await captureRejections(async () => {
+				const res = await call(handler);
+				expect(res.status).toBe(500);
+				const body = (await res.json()) as { error?: string };
+				expect(body.error).toBe("Failed to update agent preferences");
+				expect(body.error).not.toContain("db write exploded");
+			});
+			expect(rejections).toEqual([]);
+		} finally {
+			getAgents.mockRestore();
+		}
+	});
+
+	it("keeps 400 for an explicit HttpError", async () => {
+		const getAgents = spyOn(agentRegistry, "getAgents").mockRejectedValueOnce(
+			BadRequest("invalid agent input"),
+		);
+		try {
+			const handler = makeHandler(async () => {});
+			const res = await call(handler);
+			expect(res.status).toBe(400);
+			const body = (await res.json()) as { error?: string };
+			expect(body.error).toBe("invalid agent input");
+		} finally {
+			getAgents.mockRestore();
+		}
 	});
 });
 
