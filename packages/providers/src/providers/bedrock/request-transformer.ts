@@ -100,13 +100,19 @@ function transformToolConfig(
 		return undefined;
 	}
 
+	// Anthropic "none" forbids tool use; Converse expresses that by omitting
+	// toolConfig entirely. Emitting tools without toolChoice would allow calls.
+	if (claudeRequest.tool_choice?.type === "none") {
+		return undefined;
+	}
+
 	const toolChoice = transformToolChoice(claudeRequest.tool_choice);
 	return toolChoice ? { tools, toolChoice } : { tools };
 }
 
 /**
- * Anthropic tool_choice → Bedrock toolChoice. "none" and unknown types have no
- * clean Converse equivalent, so they are omitted (model decides).
+ * Anthropic tool_choice → Bedrock toolChoice. "none" is handled by omitting
+ * toolConfig; unknown types are omitted so the model decides.
  */
 function transformToolChoice(
 	toolChoice: ClaudeRequest["tool_choice"],
@@ -277,6 +283,8 @@ export function transformMessagesRequest(
 		);
 	}
 
+	const toolConfig = transformToolConfig(claudeRequest);
+
 	return {
 		messages: transformedMessages,
 		system: systemPrompt,
@@ -286,7 +294,8 @@ export function transformMessagesRequest(
 			topP: claudeRequest.top_p,
 			stopSequences: claudeRequest.stop_sequences,
 		},
-		toolConfig: transformToolConfig(claudeRequest),
+		// Omit the key entirely rather than sending toolConfig: undefined.
+		...(toolConfig ? { toolConfig } : {}),
 	};
 }
 

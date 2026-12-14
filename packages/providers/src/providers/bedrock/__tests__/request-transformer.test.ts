@@ -70,6 +70,28 @@ describe("transformMessagesRequest tool mapping", () => {
 			}).toolConfig?.toolChoice,
 		).toBeUndefined();
 	});
+
+	it("omits toolConfig entirely when tool_choice is none", () => {
+		const result = transformMessagesRequest({
+			model: "m",
+			messages: [{ role: "user", content: "hi" }],
+			max_tokens: 10,
+			tools: [weatherTool],
+			tool_choice: { type: "none" },
+		});
+
+		expect(result).not.toHaveProperty("toolConfig");
+	});
+
+	it("omits toolConfig when there are no tools", () => {
+		const result = transformMessagesRequest({
+			model: "m",
+			messages: [{ role: "user", content: "hi" }],
+			max_tokens: 10,
+		});
+
+		expect(result).not.toHaveProperty("toolConfig");
+	});
 });
 
 describe("transformMessagesRequest content block mapping", () => {
