@@ -31,6 +31,8 @@ interface State {
 	customToolNames: Set<string>;
 	tools: ResponsesTool[];
 	inputTokens: number;
+	cacheReadTokens: number;
+	cacheCreationTokens: number;
 	outputTokens: number;
 	doneSent: boolean;
 	/**
@@ -44,6 +46,21 @@ interface State {
 }
 
 const encoder = new TextEncoder();
+
+/**
+ * OpenAI Responses counts cached prompt tokens inside `input_tokens` (they are
+ * a subset, not an addition), unlike Anthropic where they are separate counts.
+ */
+function buildUsage(state: State): Record<string, unknown> {
+	const inputTokens =
+		state.inputTokens + state.cacheReadTokens + state.cacheCreationTokens;
+	return {
+		input_tokens: inputTokens,
+		output_tokens: state.outputTokens,
+		total_tokens: inputTokens + state.outputTokens,
+		input_tokens_details: { cached_tokens: state.cacheReadTokens },
+	};
+}
 
 function emitSse(
 	controller: TransformStreamDefaultController,
@@ -79,11 +96,7 @@ function emitDone(
 				model: state.model,
 				status: "completed",
 				output: state.outputItems,
-				usage: {
-					input_tokens: state.inputTokens,
-					output_tokens: state.outputTokens,
-					total_tokens: state.inputTokens + state.outputTokens,
-				},
+				usage: buildUsage(state),
 			},
 		},
 		state,
@@ -112,11 +125,7 @@ function emitFailure(
 				status: "failed",
 				error: { code: errType, message: errMsg },
 				output: state.outputItems,
-				usage: {
-					input_tokens: state.inputTokens,
-					output_tokens: state.outputTokens,
-					total_tokens: state.inputTokens + state.outputTokens,
-				},
+				usage: buildUsage(state),
 			},
 		},
 		state,
@@ -134,7 +143,11 @@ function processEvent(
 		const message = data.message as Record<string, unknown> | undefined;
 		const usage = message?.usage as Record<string, number> | undefined;
 		if (usage) {
-			state.inputTokens = usage.input_tokens ?? 0;
+			state.inputTokens = usage.input_tokens ?? state.inputTokens;
+			state.cacheReadTokens =
+				usage.cache_read_input_tokens ?? state.cacheReadTokens;
+			state.cacheCreationTokens =
+				usage.cache_creation_input_tokens ?? state.cacheCreationTokens;
 		}
 
 		if (!state.hasSentCreated) {
@@ -460,7 +473,16 @@ function processEvent(
 
 	if (eventType === "message_delta") {
 		const usage = data.usage as Record<string, number> | undefined;
+		// Prefer the final delta's counts: OpenAI-compatible transforms put the
+		// real prompt usage here (message_start carries zeros), while a native
+		// Anthropic stream repeats the same input count, so overwriting (rather
+		// than adding) avoids double-counting.
 		if (usage) {
+			state.inputTokens = usage.input_tokens ?? state.inputTokens;
+			state.cacheReadTokens =
+				usage.cache_read_input_tokens ?? state.cacheReadTokens;
+			state.cacheCreationTokens =
+				usage.cache_creation_input_tokens ?? state.cacheCreationTokens;
 			state.outputTokens = usage.output_tokens ?? 0;
 		}
 		return;
@@ -551,6 +573,8 @@ export function translateAnthropicStreamToResponses(
 		customToolNames: getCustomToolNames(tools),
 		tools: tools ?? [],
 		inputTokens: 0,
+		cacheReadTokens: 0,
+		cacheCreationTokens: 0,
 		outputTokens: 0,
 		doneSent: false,
 		sawMessageStop: false,

@@ -557,6 +557,119 @@ describe("translateAnthropicStreamToResponses", () => {
 		expect(resp.status).toBe("completed");
 	});
 
+	test("usage from a final message_delta includes cache tokens (OpenAI-compatible upstream)", async () => {
+		// openai-formats emits message_start with input_tokens: 0 and the real
+		// counts in the final message_delta, so the delta must drive the usage.
+		const events = [
+			sseEvent("message_start", {
+				type: "message_start",
+				message: { id: "msg_cached", usage: { input_tokens: 0 } },
+			}),
+			sseEvent("message_delta", {
+				type: "message_delta",
+				delta: { stop_reason: "end_turn" },
+				usage: {
+					input_tokens: 50,
+					cache_read_input_tokens: 1000,
+					cache_creation_input_tokens: 20,
+					output_tokens: 30,
+				},
+			}),
+			sseEvent("message_stop", { type: "message_stop" }),
+		];
+
+		const parsed = await collectSseEvents(
+			translateAnthropicStreamToResponses(
+				makeAnthropicStream(events),
+				"resp_usage_openai",
+				"test-model",
+			),
+		);
+		const doneEvent = parsed.find((e) => e.event === "response.completed");
+		const resp = (doneEvent?.data as Record<string, unknown>)
+			?.response as Record<string, unknown>;
+		const usage = resp.usage as Record<string, unknown>;
+
+		expect(usage.input_tokens).toBe(1070);
+		expect(usage.output_tokens).toBe(30);
+		expect(usage.total_tokens).toBe(1100);
+		expect(usage.input_tokens_details).toEqual({ cached_tokens: 1000 });
+	});
+
+	test("native Anthropic usage does not double-count message_start input", async () => {
+		const events = [
+			sseEvent("message_start", {
+				type: "message_start",
+				message: { id: "msg_native", usage: { input_tokens: 100 } },
+			}),
+			sseEvent("message_delta", {
+				type: "message_delta",
+				delta: { stop_reason: "end_turn" },
+				usage: {
+					input_tokens: 100,
+					cache_read_input_tokens: 900,
+					output_tokens: 40,
+				},
+			}),
+			sseEvent("message_stop", { type: "message_stop" }),
+		];
+
+		const parsed = await collectSseEvents(
+			translateAnthropicStreamToResponses(
+				makeAnthropicStream(events),
+				"resp_usage_native",
+				"test-model",
+			),
+		);
+		const doneEvent = parsed.find((e) => e.event === "response.completed");
+		const resp = (doneEvent?.data as Record<string, unknown>)
+			?.response as Record<string, unknown>;
+		const usage = resp.usage as Record<string, unknown>;
+
+		expect(usage.input_tokens).toBe(1000);
+		expect(usage.output_tokens).toBe(40);
+		expect(usage.total_tokens).toBe(1040);
+		expect(usage.input_tokens_details).toEqual({ cached_tokens: 900 });
+	});
+
+	test("usage falls back to message_start when message_delta has none", async () => {
+		const events = [
+			sseEvent("message_start", {
+				type: "message_start",
+				message: {
+					id: "msg_start_only",
+					usage: {
+						input_tokens: 33,
+						cache_read_input_tokens: 7,
+						cache_creation_input_tokens: 5,
+					},
+				},
+			}),
+			sseEvent("message_delta", {
+				type: "message_delta",
+				delta: { stop_reason: "end_turn" },
+			}),
+			sseEvent("message_stop", { type: "message_stop" }),
+		];
+
+		const parsed = await collectSseEvents(
+			translateAnthropicStreamToResponses(
+				makeAnthropicStream(events),
+				"resp_usage_start",
+				"test-model",
+			),
+		);
+		const doneEvent = parsed.find((e) => e.event === "response.completed");
+		const resp = (doneEvent?.data as Record<string, unknown>)
+			?.response as Record<string, unknown>;
+		const usage = resp.usage as Record<string, unknown>;
+
+		expect(usage.input_tokens).toBe(45);
+		expect(usage.output_tokens).toBe(0);
+		expect(usage.total_tokens).toBe(45);
+		expect(usage.input_tokens_details).toEqual({ cached_tokens: 7 });
+	});
+
 	test("a stream that ends without message_stop is reported as response.failed", async () => {
 		// Upstream dropped after text deltas: no message_stop means the response
 		// is truncated, so it must not be synthesized as a completed one.
