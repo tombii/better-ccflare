@@ -609,9 +609,17 @@ export class DatabaseOperations implements StrategyStore, Disposable {
 			const dir = dirname(resolvedPath);
 			mkdirSync(dir, { recursive: true, mode: 0o700 });
 			// mkdirSync's mode only applies to a newly created directory, so
-			// tighten an upgraded install's existing one too. Skip shared
-			// world-writable dirs (e.g. /tmp), where chmod would be disruptive.
-			if ((statSync(dir).mode & 0o002) === 0) chmodOwnerOnly(dir, 0o700);
+			// tighten an upgraded install's existing one too — but only the
+			// app's own config dir. An explicit DB path may live in a shared
+			// project dir whose permissions are not ours to change (the DB file
+			// itself is still 0600). Skip world-writable dirs (e.g. /tmp).
+			const usesDefaultConfigDir =
+				dbPath === undefined &&
+				!process.env.BETTER_CCFLARE_DB_PATH &&
+				!process.env.ccflare_DB_PATH;
+			if (usesDefaultConfigDir && (statSync(dir).mode & 0o002) === 0) {
+				chmodOwnerOnly(dir, 0o700);
+			}
 
 			this.sqliteDb = new Database(resolvedPath, { create: true });
 			restrictDbFilePermissions(resolvedPath);
