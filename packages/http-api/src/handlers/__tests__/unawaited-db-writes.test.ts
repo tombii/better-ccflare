@@ -1,5 +1,8 @@
 import { describe, expect, it, mock } from "bun:test";
-import { createAccountPriorityUpdateHandler } from "../accounts";
+import {
+	createAccountForceResetRateLimitHandler,
+	createAccountPriorityUpdateHandler,
+} from "../accounts";
 import { createAgentPreferenceUpdateHandler } from "../agents";
 import { createOAuthInitHandler } from "../oauth";
 
@@ -120,6 +123,65 @@ describe("createAgentPreferenceUpdateHandler write persistence", () => {
 		await new Promise((resolve) => setTimeout(resolve, 20));
 		expect(responded).toBe(false);
 		gate.resolve();
+		expect((await responsePromise).status).toBe(200);
+	});
+});
+
+describe("createAccountForceResetRateLimitHandler write persistence", () => {
+	const makeHandler = (forceResetAccountRateLimit: () => Promise<boolean>) => {
+		const dbOps = {
+			getAdapter: () => ({
+				get: async () => ({
+					id: "a1",
+					name: "acct",
+					provider: "anthropic",
+					access_token: null,
+				}),
+			}),
+			forceResetAccountRateLimit: mock(forceResetAccountRateLimit),
+		};
+		return createAccountForceResetRateLimitHandler(dbOps as never);
+	};
+	const call = (handler: ReturnType<typeof makeHandler>) =>
+		handler(
+			new Request("http://x/api/accounts/a1/force-reset-rate-limit", {
+				method: "POST",
+			}),
+			"a1",
+		);
+
+	it("returns 5xx and no unhandled rejection when the write rejects", async () => {
+		const handler = makeHandler(() =>
+			Promise.reject(new Error("write failed")),
+		);
+		const rejections = await captureRejections(async () => {
+			const res = await call(handler);
+			expect(res.status).toBe(500);
+			const body = (await res.json()) as { success?: boolean };
+			expect(body.success).not.toBe(true);
+		});
+		expect(rejections).toEqual([]);
+	});
+
+	it("returns the existing error response when the write reports failure", async () => {
+		const handler = makeHandler(async () => false);
+		const res = await call(handler);
+		expect(res.status).toBe(500);
+		const body = (await res.json()) as { error?: string };
+		expect(body.error).toContain("Failed to reset rate limit state");
+	});
+
+	it("does not respond until the write settles", async () => {
+		const gate = deferred<boolean>();
+		const handler = makeHandler(() => gate.promise);
+		let responded = false;
+		const responsePromise = call(handler).then((res) => {
+			responded = true;
+			return res;
+		});
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(responded).toBe(false);
+		gate.resolve(true);
 		expect((await responsePromise).status).toBe(200);
 	});
 });
