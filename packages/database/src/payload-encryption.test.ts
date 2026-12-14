@@ -118,11 +118,22 @@ describe("payload encryption", () => {
 		await expect(mod.decryptPayload(encrypted)).rejects.toThrow();
 	});
 
+	it("rejects a 63-character key instead of silently storing plaintext", async () => {
+		// One char short of 64: previously logged and fell back to plaintext.
+		process.env.PAYLOAD_ENCRYPTION_KEY = "a".repeat(63);
+		const mod = await loadFreshModule();
+		await expect(mod.initPayloadEncryption()).rejects.toThrow(
+			/PAYLOAD_ENCRYPTION_KEY/,
+		);
+		expect(mod.isEncryptionEnabled()).toBe(false);
+	});
+
 	it("rejects a key with the wrong length", async () => {
 		process.env.PAYLOAD_ENCRYPTION_KEY = "tooshort";
 		const mod = await loadFreshModule();
-		const enabled = await mod.initPayloadEncryption();
-		expect(enabled).toBe(false);
+		await expect(mod.initPayloadEncryption()).rejects.toThrow(
+			/PAYLOAD_ENCRYPTION_KEY/,
+		);
 		expect(mod.isEncryptionEnabled()).toBe(false);
 	});
 
@@ -131,8 +142,28 @@ describe("payload encryption", () => {
 		process.env.PAYLOAD_ENCRYPTION_KEY =
 			"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz";
 		const mod = await loadFreshModule();
-		const enabled = await mod.initPayloadEncryption();
-		expect(enabled).toBe(false);
+		await expect(mod.initPayloadEncryption()).rejects.toThrow(
+			/PAYLOAD_ENCRYPTION_KEY/,
+		);
+		expect(mod.isEncryptionEnabled()).toBe(false);
+	});
+
+	it("passes plaintext bytes through when no key is configured", async () => {
+		const mod = await loadFreshModule();
+		const result = await mod.encryptPayloadBytes(
+			new TextEncoder().encode('{"plain":true}'),
+		);
+		expect(result.encrypted).toBe(false);
+		expect(new TextDecoder().decode(result.bytes)).toBe('{"plain":true}');
+	});
+
+	it("round-trips bytes when a valid key is configured", async () => {
+		process.env.PAYLOAD_ENCRYPTION_KEY = VALID_HEX_KEY;
+		const mod = await loadFreshModule();
+		const plaintext = new TextEncoder().encode('{"secret":"bytes"}');
+		const { bytes, encrypted } = await mod.encryptPayloadBytes(plaintext);
+		expect(encrypted).toBe(true);
+		expect(await mod.decryptPayloadBytes(bytes)).toEqual(plaintext);
 	});
 
 	it("throws when an encrypted payload is read with no key configured", async () => {

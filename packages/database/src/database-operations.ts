@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { mkdirSync } from "node:fs";
+import { chmodSync, mkdirSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { RuntimeConfig } from "@better-ccflare/config";
@@ -383,6 +383,23 @@ const TABLE_ROW_COUNTS_TTL_MS = 60_000;
  * Supports both SQLite (default) and PostgreSQL (via DATABASE_URL env var).
  * All public methods are async to support both backends.
  */
+/**
+ * Restrict a SQLite database file and its WAL/SHM siblings to owner-only.
+ * The DB stores OAuth tokens and provider keys, but SQLite creates files
+ * 0644 under a default umask. Best-effort: chmod is unsupported on Windows
+ * and some filesystems, and a sibling may not exist yet (ENOENT).
+ */
+function restrictDbFilePermissions(dbPath: string): void {
+	if (process.platform === "win32") return;
+	for (const file of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
+		try {
+			chmodSync(file, 0o600);
+		} catch {
+			// Sibling absent or filesystem doesn't support permissions.
+		}
+	}
+}
+
 export class DatabaseOperations implements StrategyStore, Disposable {
 	private adapter: BunSqlAdapter;
 	/** Raw bun:sqlite Database — only set in SQLite mode */
@@ -603,11 +620,13 @@ export class DatabaseOperations implements StrategyStore, Disposable {
 			const resolvedPath = dbPath ?? resolveDbPath();
 			this.resolvedDbPath = resolvedPath;
 
-			// Ensure the directory exists
+			// Ensure the directory exists, owner-only — the DB inside holds
+			// tokens and provider keys.
 			const dir = dirname(resolvedPath);
-			mkdirSync(dir, { recursive: true });
+			mkdirSync(dir, { recursive: true, mode: 0o700 });
 
 			this.sqliteDb = new Database(resolvedPath, { create: true });
+			restrictDbFilePermissions(resolvedPath);
 
 			// Capture the persisted auto_vacuum mode BEFORE configureSqlite's
 			// leading PRAGMA flips the connection-local view. See the field
@@ -623,6 +642,9 @@ export class DatabaseOperations implements StrategyStore, Disposable {
 
 			ensureSchema(this.sqliteDb);
 			runMigrations(this.sqliteDb, resolvedPath);
+			// WAL mode + the migrations above create -wal/-shm under the default
+			// umask, so restrict them once they exist.
+			restrictDbFilePermissions(resolvedPath);
 
 			this.adapter = new BunSqlAdapter(this.sqliteDb);
 		}

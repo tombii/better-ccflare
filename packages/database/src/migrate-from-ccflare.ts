@@ -1,7 +1,30 @@
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, renameSync, unlinkSync } from "node:fs";
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	renameSync,
+	unlinkSync,
+} from "node:fs";
 import { dirname } from "node:path";
 import { getLegacyDbPath, resolveDbPath } from "./paths";
+
+/**
+ * Restrict a SQLite database file and its WAL/SHM siblings to owner-only.
+ * The copied DB holds OAuth tokens and provider keys, but VACUUM INTO creates
+ * it 0644 under a default umask. Best-effort: chmod is unsupported on Windows
+ * and some filesystems.
+ */
+function restrictDbFilePermissions(dbPath: string): void {
+	if (process.platform === "win32") return;
+	for (const file of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
+		try {
+			chmodSync(file, 0o600);
+		} catch {
+			// Sibling absent or filesystem doesn't support permissions.
+		}
+	}
+}
 
 /**
  * Whether the operator chose the database path explicitly, rather than the
@@ -51,7 +74,7 @@ export function migrateFromCcflare(): boolean {
 		// Ensure target directory exists
 		const newDbDir = dirname(newDbPath);
 		if (!existsSync(newDbDir)) {
-			mkdirSync(newDbDir, { recursive: true });
+			mkdirSync(newDbDir, { recursive: true, mode: 0o700 });
 		}
 
 		// VACUUM INTO takes a consistent snapshot through SQLite's pager, so a
@@ -89,6 +112,7 @@ export function migrateFromCcflare(): boolean {
 		}
 
 		renameSync(partialPath, newDbPath);
+		restrictDbFilePermissions(newDbPath);
 		console.log(`✅ Migrated database from ${legacyDbPath} to ${newDbPath}`);
 
 		console.log(`
