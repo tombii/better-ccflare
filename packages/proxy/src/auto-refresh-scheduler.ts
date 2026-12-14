@@ -732,6 +732,11 @@ export class AutoRefreshScheduler {
 						"UPDATE accounts SET rate_limited_until = NULL WHERE id = ?",
 						[accountRow.id],
 					);
+					// Providers that only put a reset time on a 429 (zai) answer a
+					// successful probe with no reset header. Without this marker the
+					// account stays "never refreshed" in memory and is re-selected on
+					// every tick, spending one of the 24-hour-locked prompts each time.
+					this.lastRefreshResetTime.set(accountRow.id, Date.now());
 					log.info(
 						`Cleared rate_limited_until for ${accountRow.name} as account has been refreshed (no new reset time)`,
 					);
