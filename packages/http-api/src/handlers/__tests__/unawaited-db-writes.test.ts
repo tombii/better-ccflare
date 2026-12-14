@@ -1,5 +1,6 @@
 import { describe, expect, it, mock, spyOn } from "bun:test";
 import { agentRegistry } from "@better-ccflare/agents";
+import { ValidationError } from "@better-ccflare/core";
 import { BadRequest } from "@better-ccflare/http-common";
 import {
 	createAccountForceResetRateLimitHandler,
@@ -178,6 +179,21 @@ describe("createBulkAgentPreferenceUpdateHandler error mapping", () => {
 			expect(res.status).toBe(400);
 			const body = (await res.json()) as { error?: string };
 			expect(body.error).toBe("invalid agent input");
+		} finally {
+			getAgents.mockRestore();
+		}
+	});
+
+	it("preserves a thrown ValidationError and its 4xx message", async () => {
+		const getAgents = spyOn(agentRegistry, "getAgents").mockRejectedValueOnce(
+			new ValidationError("model is invalid", "model"),
+		);
+		try {
+			const handler = makeHandler(async () => {});
+			const res = await call(handler);
+			expect(res.status).toBe(400);
+			const body = (await res.json()) as { error?: string };
+			expect(body.error).toBe("model is invalid");
 		} finally {
 			getAgents.mockRestore();
 		}

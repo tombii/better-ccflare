@@ -182,6 +182,22 @@ export function createWorkspacesListHandler() {
 	};
 }
 
+/**
+ * An error whose message is safe to return to the caller: an HttpError, or a
+ * core AppError (e.g. ValidationError) carrying a 4xx statusCode.
+ */
+function isClientError(error: unknown): boolean {
+	if (error instanceof HttpError) return true;
+	return (
+		typeof error === "object" &&
+		error !== null &&
+		"statusCode" in error &&
+		typeof error.statusCode === "number" &&
+		error.statusCode >= 400 &&
+		error.statusCode < 500
+	);
+}
+
 export function createBulkAgentPreferenceUpdateHandler(
 	dbOps: DatabaseOperations,
 	modelCatalog?: APIContext["modelCatalog"],
@@ -238,7 +254,7 @@ export function createBulkAgentPreferenceUpdateHandler(
 		} catch (error) {
 			log.error("Error updating agent preferences in bulk:", error);
 
-			if (error instanceof HttpError) {
+			if (isClientError(error)) {
 				return errorResponse(error);
 			}
 
