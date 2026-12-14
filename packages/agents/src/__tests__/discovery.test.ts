@@ -352,7 +352,7 @@ describe("AgentRegistry — model parsing and empty-prompt guard", () => {
 	});
 
 	describe("symlink handling", () => {
-		it("does not load symlinked agent files", async () => {
+		it("loads a symlinked agent file whose target is an allowed path", async () => {
 			const target = path.join(tmpDir, "shared-agent.md");
 			fs.writeFileSync(
 				target,
@@ -363,9 +363,10 @@ describe("AgentRegistry — model parsing and empty-prompt guard", () => {
 			const agents = await loadAgents();
 			const matches = agents.filter((a) => a.id.endsWith(":agent-symlink"));
 
-			// Path validation blocks symlinks by default, so the linked file
-			// must not be discovered.
-			expect(matches).toHaveLength(0);
+			// The symlink is validated through its realpath (inside tmpdir,
+			// which the default allowlist covers), so it is discovered.
+			expect(matches).toHaveLength(1);
+			expect(matches[0].name).toBe("Symlinked Agent");
 		});
 
 		it("loads both agents when their real paths differ", async () => {
@@ -443,11 +444,37 @@ describe("AgentRegistry — global agents directory validation", () => {
 		expect(agent?.name).toBe("Global Agent");
 	});
 
-	it("still rejects a global agent file reached through a symlink", async () => {
-		const target = path.join(scratchDir, "real-agent.md");
+	it("loads a symlinked agent file whose target is inside the global agents directory", async () => {
+		// Target lives in a subdirectory so it is not enumerated directly;
+		// only the symlink is, proving the link itself loads.
+		const targetDir = path.join(globalAgentsDir, "shared");
+		fs.mkdirSync(targetDir);
+		fs.writeFileSync(
+			path.join(targetDir, "real-agent.md"),
+			"---\nname: Linked Agent\ndescription: symlinked\n---\n\nYou are linked.",
+		);
+		fs.symlinkSync(
+			path.join(targetDir, "real-agent.md"),
+			path.join(globalAgentsDir, "linked-agent.md"),
+		);
+
+		const registry = makeRegistry();
+		await registry.refresh();
+
+		const agent = (await registry.getAgents()).find(
+			(a) => a.id === "linked-agent",
+		);
+		expect(agent).toBeDefined();
+		expect(agent?.name).toBe("Linked Agent");
+	});
+
+	it("rejects a symlinked agent file whose target is outside the allowed directories", async () => {
+		// scratchDir is outside the global agents dir and outside the default
+		// allowlist (config dir, cwd, tmpdir).
+		const target = path.join(scratchDir, "outside-agent.md");
 		fs.writeFileSync(
 			target,
-			"---\nname: Linked Agent\ndescription: symlinked\n---\n\nYou are linked.",
+			"---\nname: Escaping Agent\ndescription: symlinked outside\n---\n\nYou are escaping.",
 		);
 		fs.symlinkSync(target, path.join(globalAgentsDir, "linked-agent.md"));
 
@@ -492,5 +519,63 @@ describe("AgentRegistry — workspace path trust boundary", () => {
 			/outside allowed directories/,
 		);
 		expect(registry.getWorkspaces()).toHaveLength(0);
+	});
+});
+
+/**
+ * When the 30s cache expires, concurrent requests must share a single disk
+ * sweep rather than each starting their own full `loadAgents()`.
+ */
+describe("AgentRegistry — in-flight load de-duplication", () => {
+	let tmpDir: string;
+	let globalAgentsDir: string;
+
+	beforeEach(() => {
+		tmpDir = fs.mkdtempSync(
+			path.join(os.tmpdir(), "bcf-discovery-inflight-test-"),
+		);
+		globalAgentsDir = path.join(tmpDir, "agents");
+		fs.mkdirSync(globalAgentsDir, { recursive: true });
+		fs.writeFileSync(
+			path.join(globalAgentsDir, "inflight-agent.md"),
+			"---\nname: Inflight Agent\ndescription: test agent\n---\n\nYou are an inflight agent.",
+		);
+	});
+
+	afterEach(() => {
+		fs.rmSync(tmpDir, { recursive: true, force: true });
+	});
+
+	it("runs loadAgents once for concurrent getAgents calls on a cold cache", async () => {
+		const registry = new AgentRegistry(
+			undefined,
+			new WorkspacePersistence({
+				workspacesFile: path.join(tmpDir, "test-workspaces.json"),
+				// Never migrate the developer's real ~/.ccflare workspaces.
+				legacyWorkspacesFile: path.join(tmpDir, "legacy-workspaces.json"),
+			}),
+			globalAgentsDir,
+		);
+		// Settle initialization first so the concurrency under test is
+		// purely the cache-expiry reload, not the one-time initialize race.
+		await registry.initialize();
+
+		let loadCalls = 0;
+		const originalLoadAgents = registry.loadAgents.bind(registry);
+		registry.loadAgents = async () => {
+			loadCalls++;
+			// Keep the first load in flight while the second call arrives.
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			await originalLoadAgents();
+		};
+
+		const [first, second] = await Promise.all([
+			registry.getAgents(),
+			registry.getAgents(),
+		]);
+
+		expect(loadCalls).toBe(1);
+		expect(first.map((a) => a.id)).toContain("inflight-agent");
+		expect(second.map((a) => a.id)).toContain("inflight-agent");
 	});
 });

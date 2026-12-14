@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
@@ -72,6 +72,7 @@ async function readAgentFileText(filePath: string): Promise<string> {
 
 export class AgentRegistry {
 	private cache: AgentCache | null = null;
+	private loading: Promise<void> | null = null;
 	private workspaces: Map<string, AgentWorkspace> = new Map();
 	private initialized = false;
 	private readonly manifestPathOverride?: string;
@@ -138,6 +139,22 @@ export class AgentRegistry {
 		}
 	}
 
+	/**
+	 * Path validation blocks all symlinks by default. For a symlinked agent
+	 * file, validate its real target instead: a link whose target sits inside
+	 * a trusted agents directory works, while a link escaping the allowlist
+	 * is still rejected. Non-symlink paths are returned unchanged.
+	 */
+	private resolveSymlinkTarget(filePath: string): string {
+		try {
+			return lstatSync(filePath).isSymbolicLink()
+				? realpathSync(filePath)
+				: filePath;
+		} catch {
+			return filePath;
+		}
+	}
+
 	private async loadAgentFromFile(
 		filePath: string,
 		source: "global" | "workspace" | "plugin",
@@ -146,10 +163,13 @@ export class AgentRegistry {
 	): Promise<Agent | null> {
 		try {
 			// Validate file path for security
-			const safePath = validatePathOrThrow(filePath, {
-				description: "agent file",
-				...(additionalAllowedPaths && { additionalAllowedPaths }),
-			});
+			const safePath = validatePathOrThrow(
+				this.resolveSymlinkTarget(filePath),
+				{
+					description: "agent file",
+					...(additionalAllowedPaths && { additionalAllowedPaths }),
+				},
+			);
 			const content = await readAgentFileText(safePath);
 
 			// Extract frontmatter manually
@@ -396,12 +416,17 @@ export class AgentRegistry {
 		let totalLoaded = 0;
 		for (const { pluginName, agentsDir } of pluginEntries) {
 			// Validate agentsDir before any filesystem probe to prevent path
-			// traversal / existence oracle via manifest installPath.
+			// traversal / existence oracle via manifest installPath. A symlinked
+			// agents directory is validated through its real target, like files.
+			let resolvedAgentsDir: string;
 			try {
-				validatePathOrThrow(agentsDir, {
-					description: "plugin agents directory",
-					additionalAllowedPaths: pluginAllowedPaths,
-				});
+				resolvedAgentsDir = validatePathOrThrow(
+					this.resolveSymlinkTarget(agentsDir),
+					{
+						description: "plugin agents directory",
+						additionalAllowedPaths: pluginAllowedPaths,
+					},
+				);
 			} catch {
 				log.debug(
 					`Plugin agents directory failed path validation: ${agentsDir}`,
@@ -411,13 +436,13 @@ export class AgentRegistry {
 
 			let files: string[];
 			try {
-				files = await readdir(agentsDir);
+				files = await readdir(resolvedAgentsDir);
 			} catch {
 				continue;
 			}
 
 			for (const file of files.filter((f) => f.endsWith(".md"))) {
-				const filePath = join(agentsDir, file);
+				const filePath = join(resolvedAgentsDir, file);
 
 				// Symlink dedup
 				const realPath = this.safeRealPath(filePath);
@@ -472,8 +497,12 @@ export class AgentRegistry {
 			return this.cache.agents;
 		}
 
-		// Reload agents
-		await this.loadAgents();
+		// Reload agents, sharing one in-flight sweep across concurrent callers
+		// so cache expiry doesn't trigger a disk read per request.
+		this.loading ??= this.loadAgents().finally(() => {
+			this.loading = null;
+		});
+		await this.loading;
 		return this.cache?.agents || [];
 	}
 
