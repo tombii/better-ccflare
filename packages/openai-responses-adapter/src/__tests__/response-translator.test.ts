@@ -278,6 +278,29 @@ describe("translateAnthropicResponseToResponses", () => {
 		expect(result.usage?.input_tokens).toBe(42);
 		expect(result.usage?.output_tokens).toBe(17);
 		expect(result.usage?.total_tokens).toBe(59);
+		expect(result.usage?.input_tokens_details).toEqual({ cached_tokens: 0 });
+	});
+
+	test("usage includes cache tokens in input_tokens and input_tokens_details", () => {
+		const resp = makeBaseResponse({
+			content: [{ type: "text", text: "hi" }],
+			usage: {
+				input_tokens: 50,
+				cache_read_input_tokens: 1000,
+				cache_creation_input_tokens: 20,
+				output_tokens: 30,
+			},
+		});
+		const result = translateAnthropicResponseToResponses(
+			resp,
+			"resp_005b",
+			"claude-3-5-sonnet-20241022",
+		);
+
+		expect(result.usage?.input_tokens).toBe(1070);
+		expect(result.usage?.output_tokens).toBe(30);
+		expect(result.usage?.total_tokens).toBe(1100);
+		expect(result.usage?.input_tokens_details).toEqual({ cached_tokens: 1000 });
 	});
 
 	test("response id, object, status fields are present and correct", () => {

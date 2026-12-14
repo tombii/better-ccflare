@@ -4,7 +4,8 @@ import {
 	getResponseToolIdentity,
 	unwrapCustomToolInput,
 } from "./custom-tools";
-import type { ResponsesTool } from "./types";
+import type { ResponsesTool, ResponsesUsage } from "./types";
+import { buildResponsesUsage } from "./usage";
 
 const log = new Logger("openai-responses-adapter");
 
@@ -47,19 +48,13 @@ interface State {
 
 const encoder = new TextEncoder();
 
-/**
- * OpenAI Responses counts cached prompt tokens inside `input_tokens` (they are
- * a subset, not an addition), unlike Anthropic where they are separate counts.
- */
-function buildUsage(state: State): Record<string, unknown> {
-	const inputTokens =
-		state.inputTokens + state.cacheReadTokens + state.cacheCreationTokens;
-	return {
-		input_tokens: inputTokens,
-		output_tokens: state.outputTokens,
-		total_tokens: inputTokens + state.outputTokens,
-		input_tokens_details: { cached_tokens: state.cacheReadTokens },
-	};
+function buildUsage(state: State): ResponsesUsage {
+	return buildResponsesUsage(
+		state.inputTokens,
+		state.cacheReadTokens,
+		state.cacheCreationTokens,
+		state.outputTokens,
+	);
 }
 
 function emitSse(
