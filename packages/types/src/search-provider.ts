@@ -23,6 +23,7 @@ export type SearchProviderId =
 	| "keenable"
 	| "nimble"
 	| "linkup"
+	| "searchapi"
 	| "perplexity";
 
 /**
@@ -442,6 +443,37 @@ export const SEARCH_PROVIDER_CATALOG: readonly SearchProviderCatalogEntry[] = [
 				defaultValue: "standard",
 				description:
 					"`flash` is lowest latency (alpha), `fast`/`standard` are one-shot retrieval, `deep` runs several iterations at roughly 5x the per-call price.",
+			},
+		],
+	},
+	{
+		id: "searchapi",
+		label: "SearchApi",
+		requiresKey: true,
+		docsUrl: "https://www.searchapi.io/docs/google",
+		implemented: true,
+		extraConfigFields: [
+			{
+				key: "gl",
+				label: "Country code",
+				type: "text",
+				placeholder: "us",
+				description: "Two-letter country code for geolocation bias.",
+			},
+			{
+				key: "hl",
+				label: "Language code",
+				type: "text",
+				placeholder: "en",
+				description: "Two-letter language code for interface language.",
+			},
+			{
+				key: "tbs",
+				label: "Time filter",
+				type: "text",
+				placeholder: "qdr:d",
+				description:
+					"Time filter such as `qdr:h` (past hour), `qdr:d` (past day), `qdr:w` (past week).",
 			},
 		],
 	},

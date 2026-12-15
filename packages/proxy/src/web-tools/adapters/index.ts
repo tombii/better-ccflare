@@ -3,7 +3,7 @@
  *
  * Only providers with a working adapter live here — currently `tavily`,
  * `exa`, `parallel`, `deepseek`, `serper`, `brave`, `tinyfish`, `firecrawl`,
- * `keenable`, `nimble` and `linkup`. The dashboard marks the rest of
+ * `keenable`, `nimble`, `linkup` and `searchapi`. The dashboard marks the rest of
  * {@link SEARCH_PROVIDER_CATALOG} as `implemented: false`, so a missing entry
  * is the expected state, not an error.
  */
@@ -18,6 +18,7 @@ import { createKeenableAdapter } from "./keenable";
 import { createLinkupAdapter } from "./linkup";
 import { createNimbleAdapter } from "./nimble";
 import { createParallelAdapter } from "./parallel";
+import { createSearchApiAdapter } from "./searchapi";
 import { createSerperAdapter } from "./serper";
 import { createTavilyAdapter } from "./tavily";
 import { createTinyfishAdapter } from "./tinyfish";
@@ -34,6 +35,7 @@ const adapters: WebToolAdapterRegistry = {
 	keenable: createKeenableAdapter(),
 	nimble: createNimbleAdapter(),
 	linkup: createLinkupAdapter(),
+	searchapi: createSearchApiAdapter(),
 };
 
 /**
