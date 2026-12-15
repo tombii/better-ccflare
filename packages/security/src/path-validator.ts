@@ -172,10 +172,6 @@ export interface PathValidationOptions {
 	 * **Security Consideration:**
 	 * The default is `true` to prevent symlink attacks which can bypass path validation
 	 * through TOCTOU (Time-of-Check-Time-of-Use) vulnerabilities.
-	 *
-	 * **Recommendation for production:**
-	 * Set `blockSymlinks: true` if your threat model requires preventing symlink attacks.
-	 * Symlinks can potentially bypass path validation through TOCTOU vulnerabilities.
 	 * See README.md for detailed security considerations.
 	 */
 	blockSymlinks?: boolean;
@@ -334,7 +330,7 @@ export function validatePath(
 	}
 
 	const checkSymlinks = options.checkSymlinks !== false;
-	const blockSymlinks = options.blockSymlinks === true;
+	const blockSymlinks = options.blockSymlinks !== false;
 	const maxDecodeIterations =
 		options.maxUrlDecodeIterations || MAX_DECODE_ITERATIONS;
 

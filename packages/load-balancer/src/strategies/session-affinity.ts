@@ -10,6 +10,7 @@ import type {
 	RequestMeta,
 	StrategyStore,
 } from "@better-ccflare/types";
+import { fireAndForget } from "./fire-and-forget";
 import { isPeekAvailable, wouldAutoUnpause } from "./peek-availability";
 
 /**
@@ -263,7 +264,11 @@ export class SessionAffinityStrategy implements LoadBalancingStrategy {
 			this.log.info(
 				`Auto-unpausing ${account.name} (pause_reason=${account.pause_reason ?? "null"}) — usage window has reset`,
 			);
-			this.store.resumeAccount(account.id);
+			fireAndForget(
+				this.store.resumeAccount(account.id),
+				this.log,
+				`resume account ${account.name}`,
+			);
 			account.paused = false;
 		}
 	}

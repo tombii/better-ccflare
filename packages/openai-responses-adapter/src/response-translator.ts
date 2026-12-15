@@ -10,6 +10,7 @@ import type {
 	ResponsesResponse,
 	ResponsesTool,
 } from "./types";
+import { buildResponsesUsage } from "./usage";
 
 export function translateAnthropicResponseToResponses(
 	resp: AnthropicResponse,
@@ -65,10 +66,11 @@ export function translateAnthropicResponseToResponses(
 		model,
 		status: "completed",
 		output,
-		usage: {
-			input_tokens: resp.usage.input_tokens,
-			output_tokens: resp.usage.output_tokens,
-			total_tokens: resp.usage.input_tokens + resp.usage.output_tokens,
-		},
+		usage: buildResponsesUsage(
+			resp.usage.input_tokens,
+			resp.usage.cache_read_input_tokens ?? 0,
+			resp.usage.cache_creation_input_tokens ?? 0,
+			resp.usage.output_tokens,
+		),
 	};
 }

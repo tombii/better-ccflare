@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, renameSync, unlinkSync } from "node:fs";
 import { dirname } from "node:path";
+import { restrictDbFilePermissions } from "./file-permissions";
 import { getLegacyDbPath, resolveDbPath } from "./paths";
 
 /**
@@ -51,7 +52,7 @@ export function migrateFromCcflare(): boolean {
 		// Ensure target directory exists
 		const newDbDir = dirname(newDbPath);
 		if (!existsSync(newDbDir)) {
-			mkdirSync(newDbDir, { recursive: true });
+			mkdirSync(newDbDir, { recursive: true, mode: 0o700 });
 		}
 
 		// VACUUM INTO takes a consistent snapshot through SQLite's pager, so a
@@ -89,6 +90,7 @@ export function migrateFromCcflare(): boolean {
 		}
 
 		renameSync(partialPath, newDbPath);
+		restrictDbFilePermissions(newDbPath);
 		console.log(`✅ Migrated database from ${legacyDbPath} to ${newDbPath}`);
 
 		console.log(`

@@ -41,8 +41,9 @@ let initializedKeyHex: string | null = null;
  * (a 64-character hex string = 32 bytes = AES-256).
  *
  * Idempotent — concurrent or repeated calls share the same in-flight promise.
- * Returns `true` when encryption is enabled, `false` when no key is configured
- * or initialization failed (the function never throws).
+ * Returns `true` when encryption is enabled, `false` when no key is configured.
+ * Throws when `PAYLOAD_ENCRYPTION_KEY` is set but invalid, so startup aborts
+ * rather than silently storing plaintext.
  *
  * The cached promise is keyed on the configured key: if
  * `PAYLOAD_ENCRYPTION_KEY` changes, the key is re-imported rather than the
@@ -71,18 +72,18 @@ async function doInit(): Promise<boolean> {
 	}
 
 	if (keyHex.length !== HEX_KEY_LENGTH) {
-		log.error(
+		throw new Error(
 			`PAYLOAD_ENCRYPTION_KEY must be ${HEX_KEY_LENGTH} hex chars (${KEY_LENGTH_BYTES} bytes), got ${keyHex.length}`,
 		);
-		return false;
 	}
 
 	let keyBytes: Uint8Array;
 	try {
 		keyBytes = hexToBytes(keyHex);
 	} catch (err) {
-		log.error("Invalid PAYLOAD_ENCRYPTION_KEY:", err);
-		return false;
+		throw new Error(
+			`PAYLOAD_ENCRYPTION_KEY is not valid hexadecimal: ${(err as Error).message}`,
+		);
 	}
 
 	try {
@@ -100,8 +101,9 @@ async function doInit(): Promise<boolean> {
 		log.info("Payload encryption enabled (AES-256-GCM)");
 		return true;
 	} catch (err) {
-		log.error("Failed to import encryption key:", err);
-		return false;
+		throw new Error(
+			`Failed to import PAYLOAD_ENCRYPTION_KEY: ${(err as Error).message}`,
+		);
 	}
 }
 

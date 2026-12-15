@@ -244,13 +244,12 @@ export class AnthropicProvider extends BaseProvider {
 			`Refreshing OAuth token for account ${account.name} with client ID: ${clientId}`,
 		);
 
-		// Debug: Log the refresh attempt details
+		// Metadata only: the refresh token is a long-lived credential and must
+		// never be written to the log, not even a preview.
 		log.debug(`Token refresh attempt for ${account.name}:`, {
-			refreshTokenPreview: account.refresh_token
-				? `${account.refresh_token.substring(0, 30)}...`
-				: "null/undefined",
 			clientId,
-			refreshTokenLength: account.refresh_token?.length || 0,
+			refreshTokenLength: account.refresh_token.length,
+			hasRefreshToken: true,
 		});
 
 		const requestBody = {
@@ -258,8 +257,6 @@ export class AnthropicProvider extends BaseProvider {
 			refresh_token: account.refresh_token,
 			client_id: clientId,
 		};
-
-		log.debug("Request body:", requestBody);
 
 		const response = await fetch("https://platform.claude.com/v1/oauth/token", {
 			method: "POST",

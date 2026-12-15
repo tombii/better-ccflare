@@ -109,6 +109,14 @@ export class AutoRefreshScheduler {
 	// Track the rate_limit_reset timestamp for each account when we last refreshed it
 	// This allows us to detect when a new window has started (different rate_limit_reset)
 	private lastRefreshResetTime: Map<string, number> = new Map();
+	// For probes that came back without a reset header: the rate_limit_reset the
+	// account had at probe time, and when the probe ran. Lets shouldRefreshAccount
+	// suppress re-probes while that value is unchanged, which the reset-window
+	// checks below cannot do on their own.
+	private lastRefreshWithoutReset: Map<
+		string,
+		{ resetAt: number | null; at: number }
+	> = new Map();
 	// Prevent concurrent refresh operations using a Promise-based mutex
 	private refreshMutex: Promise<void> | null = null;
 	private refreshMutexResolver: (() => void) | null = null;
@@ -718,6 +726,8 @@ export class AutoRefreshScheduler {
 
 					// Update our tracking with the NEW rate_limit_reset from the API
 					this.lastRefreshResetTime.set(accountRow.id, rateLimitInfo.resetTime);
+					// A reported reset supersedes any no-header marker for this account.
+					this.lastRefreshWithoutReset.delete(accountRow.id);
 
 					log.info(
 						`Updated rate_limit_reset for ${accountRow.name} to ${new Date(rateLimitInfo.resetTime).toISOString()}`,
@@ -732,6 +742,16 @@ export class AutoRefreshScheduler {
 						"UPDATE accounts SET rate_limited_until = NULL WHERE id = ?",
 						[accountRow.id],
 					);
+					// Providers that only put a reset time on a 429 (zai) answer a
+					// successful probe with no reset header. Without this marker the
+					// account stays "never refreshed" in memory and is re-selected on
+					// every tick, spending one of the 24-hour-locked prompts each time.
+					const refreshedAt = Date.now();
+					this.lastRefreshResetTime.set(accountRow.id, refreshedAt);
+					this.lastRefreshWithoutReset.set(accountRow.id, {
+						resetAt: accountRow.rate_limit_reset ?? null,
+						at: refreshedAt,
+					});
 					log.info(
 						`Cleared rate_limited_until for ${accountRow.name} as account has been refreshed (no new reset time)`,
 					);
@@ -1486,6 +1506,7 @@ export class AutoRefreshScheduler {
 	 */
 	clearAccountTracking(accountId: string): void {
 		this.lastRefreshResetTime.delete(accountId);
+		this.lastRefreshWithoutReset.delete(accountId);
 		this.consecutiveFailures.delete(accountId);
 		this.lastFailureProbeAt.delete(accountId);
 		if (this.uncountedProbeFailures.delete(accountId)) {
@@ -1520,6 +1541,16 @@ export class AutoRefreshScheduler {
 					this.lastRefreshResetTime.delete(accountId);
 					log.debug(
 						`Removed tracking entry for account ${accountId} (no longer exists or auto-refresh disabled)`,
+					);
+				}
+			}
+
+			// And the no-header probe markers
+			for (const accountId of this.lastRefreshWithoutReset.keys()) {
+				if (!activeAccountIdSet.has(accountId)) {
+					this.lastRefreshWithoutReset.delete(accountId);
+					log.debug(
+						`Removed no-header refresh marker for account ${accountId} (no longer exists or auto-refresh disabled)`,
 					);
 				}
 			}
@@ -1888,6 +1919,29 @@ export class AutoRefreshScheduler {
 			// so bypass the normal rate_limit_reset window logic (which would
 			// suppress re-probes while a prior window is still active).
 			return true;
+		}
+
+		// A probe that returned no reset header recorded the reset value it saw.
+		// While that value is unchanged the reset-window checks below cannot tell
+		// the account was refreshed: a past value still passes resetTimeHasPassed
+		// and a future value is newer than the probe time. Suppress the repeat,
+		// except for the one probe owed when a reset that was still in the future
+		// at probe time has since passed.
+		const noResetProbe = this.lastRefreshWithoutReset.get(account.id);
+		if (
+			noResetProbe &&
+			noResetProbe.resetAt === (account.rate_limit_reset ?? null)
+		) {
+			const resetRolledOver =
+				noResetProbe.resetAt !== null &&
+				noResetProbe.resetAt > noResetProbe.at &&
+				now >= noResetProbe.resetAt;
+			if (!resetRolledOver) {
+				log.debug(
+					`Skipping probe for account ${account.name} — refreshed at ${new Date(noResetProbe.at).toISOString()} and no new reset time has appeared`,
+				);
+				return false;
+			}
 		}
 
 		const lastResetTime = this.lastRefreshResetTime.get(account.id);

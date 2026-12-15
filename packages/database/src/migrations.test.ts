@@ -922,8 +922,14 @@ describe("Database Backup Behavior", () => {
 			.readdirSync(tmpDir)
 			.filter((f) => f.startsWith("migrate.db.backup"));
 		expect(backups.length).toBeGreaterThanOrEqual(1);
-		const backupSize = fs.statSync(path.join(tmpDir, backups[0])).size;
+		const backupPath = path.join(tmpDir, backups[0]);
+		const backupSize = fs.statSync(backupPath).size;
 		expect(backupSize).toBeGreaterThan(0);
+		if (process.platform !== "win32") {
+			// The backup is a full copy of the DB, tokens included, under the
+			// same default umask. It must not be group/other-readable.
+			expect(fs.statSync(backupPath).mode & 0o077).toBe(0);
+		}
 	});
 
 	it("should prune older backups to BETTER_CCFLARE_MIGRATION_BACKUP_KEEP", () => {

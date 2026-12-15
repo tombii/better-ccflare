@@ -39,6 +39,10 @@ import {
 
 const log = new Logger("BedrockProvider");
 
+// Cost needs a catalogue-known model id, not the provider name. Log the miss
+// once per process instead of pricing every usage-less response at zero.
+let missingCostModelLogged = false;
+
 /**
  * Usage payload as it may appear in a Bedrock SSE stream event.
  * Bedrock's native streaming events use camelCase field names, but some
@@ -53,6 +57,7 @@ interface BedrockStreamUsage {
 	output_tokens?: number;
 	cache_write_input_tokens?: number;
 	cache_read_input_tokens?: number;
+	cache_creation_input_tokens?: number;
 }
 
 /**
@@ -727,30 +732,48 @@ export class BedrockProvider extends BaseProvider implements Provider {
 				return null;
 			}
 
+			// Cost needs the Claude model the request was for, not the provider
+			// name: "bedrock" is not in the pricing catalogue. The synthetic
+			// response carries the client-facing model id; processResponse may
+			// already have converted usage to the Claude snake_case shape.
+			const model = json.model;
+			const usage = json.usage as typeof json.usage & BedrockStreamUsage;
+
 			// Calculate token counts
-			const inputTokens = json.usage.inputTokens || 0;
-			const cacheWriteTokens = json.usage.cacheWriteInputTokens || 0;
-			const cacheReadTokens = json.usage.cacheReadInputTokens || 0;
-			const outputTokens = json.usage.outputTokens || 0;
+			const inputTokens = usage.inputTokens ?? usage.input_tokens ?? 0;
+			const cacheWriteTokens =
+				usage.cacheWriteInputTokens ??
+				usage.cache_write_input_tokens ??
+				usage.cache_creation_input_tokens ??
+				0;
+			const cacheReadTokens =
+				usage.cacheReadInputTokens ?? usage.cache_read_input_tokens ?? 0;
+			const outputTokens = usage.outputTokens ?? usage.output_tokens ?? 0;
 			const promptTokens = inputTokens + cacheWriteTokens + cacheReadTokens;
 			const totalTokens = promptTokens + outputTokens;
 
 			// Calculate cost (graceful degradation if cost calculation fails)
 			let costUsd: number | undefined;
-			try {
-				costUsd = await estimateCostUSD("bedrock", {
-					inputTokens: inputTokens,
-					outputTokens: outputTokens,
-					cacheReadInputTokens: cacheReadTokens,
-					cacheCreationInputTokens: cacheWriteTokens,
-				});
-			} catch (error) {
-				log.warn(
-					`Failed to calculate Bedrock cost: ${(error as Error).message}`,
-				);
+			if (model) {
+				try {
+					costUsd = await estimateCostUSD(model, {
+						inputTokens: inputTokens,
+						outputTokens: outputTokens,
+						cacheReadInputTokens: cacheReadTokens,
+						cacheCreationInputTokens: cacheWriteTokens,
+					});
+				} catch (error) {
+					log.warn(
+						`Failed to calculate Bedrock cost: ${(error as Error).message}`,
+					);
+				}
+			} else if (!missingCostModelLogged) {
+				missingCostModelLogged = true;
+				log.debug("Bedrock response has no model id; leaving cost undefined");
 			}
 
 			return {
+				model,
 				promptTokens,
 				completionTokens: outputTokens,
 				totalTokens,
@@ -815,6 +838,7 @@ export class BedrockProvider extends BaseProvider implements Provider {
 			const decoder = new TextDecoder();
 			let buffer = "";
 			let usage: BedrockStreamUsage | null = null;
+			let model: string | undefined;
 
 			try {
 				while (true) {
@@ -833,6 +857,15 @@ export class BedrockProvider extends BaseProvider implements Provider {
 
 						try {
 							const event = JSON.parse(data);
+
+							// The synthesized message_start names the client-facing
+							// model; without it there is nothing to price against.
+							if (
+								event.type === "message_start" &&
+								typeof event.message?.model === "string"
+							) {
+								model = event.message.model;
+							}
 
 							// Bedrock SSE format: look for usage in various event types
 							if (event.usage) {
@@ -859,7 +892,10 @@ export class BedrockProvider extends BaseProvider implements Provider {
 			// Calculate token counts (same logic as extractUsageInfo)
 			const inputTokens = usage.inputTokens || usage.input_tokens || 0;
 			const cacheWriteTokens =
-				usage.cacheWriteInputTokens || usage.cache_write_input_tokens || 0;
+				usage.cacheWriteInputTokens ||
+				usage.cache_write_input_tokens ||
+				usage.cache_creation_input_tokens ||
+				0;
 			const cacheReadTokens =
 				usage.cacheReadInputTokens || usage.cache_read_input_tokens || 0;
 			const outputTokens = usage.outputTokens || usage.output_tokens || 0;
@@ -868,20 +904,26 @@ export class BedrockProvider extends BaseProvider implements Provider {
 
 			// Calculate cost immediately (per CONTEXT.md: "Calculate cost immediately when usage is extracted")
 			let costUsd: number | undefined;
-			try {
-				costUsd = await estimateCostUSD("bedrock", {
-					inputTokens,
-					outputTokens,
-					cacheReadInputTokens: cacheReadTokens,
-					cacheCreationInputTokens: cacheWriteTokens,
-				});
-			} catch (error) {
-				log.warn(
-					`Failed to calculate Bedrock cost: ${(error as Error).message}`,
-				);
+			if (model) {
+				try {
+					costUsd = await estimateCostUSD(model, {
+						inputTokens,
+						outputTokens,
+						cacheReadInputTokens: cacheReadTokens,
+						cacheCreationInputTokens: cacheWriteTokens,
+					});
+				} catch (error) {
+					log.warn(
+						`Failed to calculate Bedrock cost: ${(error as Error).message}`,
+					);
+				}
+			} else if (!missingCostModelLogged) {
+				missingCostModelLogged = true;
+				log.debug("Bedrock stream has no model id; leaving cost undefined");
 			}
 
 			return {
+				model,
 				promptTokens,
 				completionTokens: outputTokens,
 				totalTokens,

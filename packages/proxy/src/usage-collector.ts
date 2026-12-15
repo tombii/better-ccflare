@@ -8,6 +8,7 @@ import {
 	TIME_CONSTANTS,
 } from "@better-ccflare/core";
 import { AsyncDbWriter, DatabaseOperations } from "@better-ccflare/database";
+import { sanitizeRequestHeaders } from "@better-ccflare/http-common";
 import { Logger } from "@better-ccflare/logger";
 import {
 	servedProviderBodyField,
@@ -1360,9 +1361,19 @@ export class UsageCollector {
 			}
 		}
 
+		// Sanitize here rather than at each ingress: refusal paths pass raw
+		// request headers, and this is the single write surface for payloads.
+		const requestHeaders = startMessage.requestHeaders
+			? Object.fromEntries(
+					sanitizeRequestHeaders(
+						new Headers(startMessage.requestHeaders),
+					).entries(),
+				)
+			: startMessage.requestHeaders;
+
 		const payloadJson = JSON.stringify({
 			request: {
-				headers: startMessage.requestHeaders,
+				headers: requestHeaders,
 				body: requestBody,
 			},
 			response: {

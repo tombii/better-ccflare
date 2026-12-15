@@ -189,6 +189,42 @@ describe("Path Validator - Core Security Tests", () => {
 	});
 
 	describe("validatePath - Symlink Detection", () => {
+		test("should block symlinks by default, even inside an allowed directory", () => {
+			const allowedDir = join(TEST_DIR, "symlink-default-allowed");
+			const targetDir = join(TEST_DIR, "symlink-default-target");
+			const targetFile = join(targetDir, "secret.txt");
+			const symlinkPath = join(allowedDir, "link-to-secret");
+			mkdirSync(allowedDir, { recursive: true });
+			mkdirSync(targetDir, { recursive: true });
+			writeFileSync(targetFile, "secret content");
+
+			try {
+				symlinkSync(targetFile, symlinkPath);
+			} catch {
+				// Symlink creation might fail in some environments - skip test
+				return;
+			}
+
+			// The link is lexically inside the allowed base path, so only the
+			// symlink check can reject it. Default must block.
+			const blocked = validatePath(symlinkPath, {
+				description: "symlink default policy",
+				additionalAllowedPaths: [allowedDir],
+			});
+
+			expect(blocked.isValid).toBe(false);
+			expect(blocked.reason).toContain("Symbolic link");
+
+			// Explicit opt-out preserves the old allow-and-warn behaviour.
+			const allowed = validatePath(symlinkPath, {
+				description: "symlink explicit opt-out",
+				additionalAllowedPaths: [allowedDir],
+				blockSymlinks: false,
+			});
+
+			expect(allowed.isValid).toBe(true);
+		});
+
 		test("should detect and warn about symlinks when enabled", () => {
 			// Create a symlink
 			const symlinkPath = join(TEST_DIR, "test-symlink");
@@ -198,6 +234,7 @@ describe("Path Validator - Core Security Tests", () => {
 				const result = validatePath(symlinkPath, {
 					description: "test symlink",
 					checkSymlinks: true,
+					blockSymlinks: false,
 				});
 
 				// Should be valid but logged a warning

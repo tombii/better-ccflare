@@ -253,9 +253,12 @@ describe("AutoRefreshScheduler — the uncounted-failure ladder", () => {
 		expect(await scheduler.sendDummyMessage(accountRow)).toBe(true);
 
 		// A window that rolls over right after a good probe must be picked up on
-		// the tick it happens, not up to a rung later.
+		// the tick it happens, not up to a rung later. The row carries the
+		// rolled-over reset time, since the successful probe just recorded its
+		// own in-memory refresh marker.
 		expect(scheduler.uncountedProbeFailures.has(accountRow.id)).toBe(false);
-		expect(scheduler.shouldRefreshAccount(accountRow, Date.now())).toBe(true);
+		const rolledOver = { ...accountRow, rate_limit_reset: Date.now() - 1 };
+		expect(scheduler.shouldRefreshAccount(rolledOver, Date.now())).toBe(true);
 
 		// And a later blip costs a minute again — it does not resume the climb
 		// from where the last bad spell ended.
@@ -264,7 +267,10 @@ describe("AutoRefreshScheduler — the uncounted-failure ladder", () => {
 		const entry = backoff(scheduler, accountRow);
 		expect(entry.streak).toBe(1);
 		expect(
-			scheduler.shouldRefreshAccount(accountRow, entry.at + LADDER[0] + 1),
+			scheduler.shouldRefreshAccount(
+				{ ...accountRow, rate_limit_reset: entry.at },
+				entry.at + LADDER[0] + 1,
+			),
 		).toBe(true);
 	});
 

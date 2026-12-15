@@ -831,7 +831,11 @@ export function createAnthropicReauthCallbackHandler(
 				// describe this route (same rule as the account reload handler).
 				clearVisionCapability(account.id);
 
-				dbOps.deleteOAuthSession(sessionId);
+				// Best-effort cleanup: a failed delete must not fail an otherwise
+				// successful re-authentication.
+				await dbOps.deleteOAuthSession(sessionId).catch((error) => {
+					log.warn(`Failed to delete OAuth session '${sessionId}':`, error);
+				});
 
 				log.info(`Successfully re-authenticated Anthropic account '${name}'`);
 
@@ -932,7 +936,7 @@ export function createOAuthInitHandler(dbOps: DatabaseOperations) {
 
 				// Store custom endpoint and priority in session so the callback
 				// can forward them to oauthFlow.complete() when creating the account.
-				dbOps.createOAuthSession(
+				await dbOps.createOAuthSession(
 					flowResult.sessionId,
 					name,
 					flowResult.pkce.verifier,
@@ -1051,8 +1055,11 @@ export function createOAuthCallbackHandler(dbOps: DatabaseOperations) {
 					flowData,
 				);
 
-				// Clean up OAuth session from database
-				dbOps.deleteOAuthSession(sessionId);
+				// Clean up OAuth session from database. Best-effort: a failed
+				// delete must not fail an otherwise successful account creation.
+				await dbOps.deleteOAuthSession(sessionId).catch((error) => {
+					log.warn(`Failed to delete OAuth session '${sessionId}':`, error);
+				});
 
 				log.info(`Successfully added account '${name}' via OAuth`);
 
