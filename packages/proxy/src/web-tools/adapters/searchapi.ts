@@ -214,9 +214,10 @@ function hostnameOf(url: string): string {
 
 /** True when `host` is `domain` itself or a subdomain of it. */
 function hostMatches(host: string, domain: string): boolean {
-	const wanted = domain.toLowerCase().trim();
+	const normalizedHost = host.toLowerCase().trim().replace(/\.+$/, "");
+	const wanted = domain.toLowerCase().trim().replace(/\.+$/, "");
 	if (!wanted) return false;
-	return host === wanted || host.endsWith(`.${wanted}`);
+	return normalizedHost === wanted || normalizedHost.endsWith(`.${wanted}`);
 }
 
 /**
@@ -228,9 +229,11 @@ function hostMatches(host: string, domain: string): boolean {
  * the link URL (which would always be google.com for goto links).
  */
 function domainForFiltering(entry: Record<string, unknown>): string {
-	// Use the `domain` field if present (the real host even for goto links)
-	if (typeof entry.domain === "string" && entry.domain) {
-		return entry.domain.toLowerCase();
+	// Use the `domain` field if present (the real host even for goto links),
+	// normalized so a scheme or port cannot defeat a blocklist.
+	if (typeof entry.domain === "string") {
+		const host = hostnameOf(entry.domain);
+		if (host) return host;
 	}
 	// Fall back to parsing the link URL
 	const link = typeof entry.link === "string" ? entry.link : "";
@@ -295,10 +298,12 @@ function toHits(
 		);
 	}
 
-	// A 200 with neither organic_results nor error is also an empty result
-	// (can happen with search_metadata.status: "Success" but no results)
+	// A missing organic_results array is a broken response, not an empty search.
 	if (!Array.isArray(data.organic_results)) {
-		return [];
+		throw new SearchApiSearchError(
+			502,
+			"SearchApi response is missing the organic results array",
+		);
 	}
 
 	const hits: WebToolSearchHit[] = [];
@@ -385,6 +390,12 @@ export function createSearchApiAdapter(): WebToolSearchAdapter {
 					data.error !== "Google didn't return any results."
 				) {
 					return { ok: false, latencyMs, error: data.error };
+				}
+				if (
+					typeof data.error !== "string" &&
+					!Array.isArray(data.organic_results)
+				) {
+					return { ok: false, latencyMs, error: "unexpected response shape" };
 				}
 				return { ok: true, latencyMs };
 			} catch (error) {

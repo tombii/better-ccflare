@@ -219,12 +219,20 @@ describe("searchapi adapter — response mapping", () => {
 		expect(hits).toEqual([]);
 	});
 
-	it("treats a 200 with no organic_results and no error as empty search", async () => {
+	it("throws when a 200 has no organic_results and no error", async () => {
 		stubFetch(() => jsonResponse({ search_metadata: { status: "Success" } }));
 
-		const hits = await adapter.search(request(), baseConfig);
+		let caught: unknown;
+		try {
+			await adapter.search(request(), baseConfig);
+		} catch (error) {
+			caught = error;
+		}
 
-		expect(hits).toEqual([]);
+		expect(caught).toBeInstanceOf(SearchApiSearchError);
+		const typed = caught as SearchApiSearchError;
+		expect(typed.status).toBe(502);
+		expect(typed.message).toMatch(/organic results/i);
 	});
 
 	it("throws on other error messages in a 200 response", async () => {
@@ -332,6 +340,40 @@ describe("searchapi adapter — domain post-filtering with goto links", () => {
 		);
 
 		expect(hits).toHaveLength(3);
+	});
+
+	it("normalizes domain values with scheme or trailing dot before blocking", async () => {
+		stubFetch(() =>
+			jsonResponse({
+				organic_results: [
+					organic("https://x/1", "https://example.com/"),
+					organic("https://x/2", "example.com."),
+					organic("https://x/3", "other.org"),
+				],
+			}),
+		);
+
+		const hits = await adapter.search(
+			request({ blockedDomains: ["example.com"] }),
+			baseConfig,
+		);
+
+		expect(hits.map((hit) => hit.url)).toEqual(["https://x/3"]);
+	});
+
+	it("normalizes a domain value with a scheme before allowlisting", async () => {
+		stubFetch(() =>
+			jsonResponse({
+				organic_results: [organic("https://x/1", "https://example.com/")],
+			}),
+		);
+
+		const hits = await adapter.search(
+			request({ allowedDomains: ["example.com"] }),
+			baseConfig,
+		);
+
+		expect(hits.map((hit) => hit.url)).toEqual(["https://x/1"]);
 	});
 
 	it("falls back to link URL when domain field is missing", async () => {
@@ -450,6 +492,17 @@ describe("searchapi adapter — test()", () => {
 
 		expect(result.ok).toBe(false);
 		expect(result.error).toBe("unexpected response shape");
+	});
+
+	it("returns ok:false when organic_results is missing", async () => {
+		for (const body of [{}, { search_metadata: { status: "Success" } }]) {
+			stubFetch(() => jsonResponse(body));
+
+			const result = await adapter.test(baseConfig);
+
+			expect(result.ok).toBe(false);
+			expect(result.error).toBe("unexpected response shape");
+		}
 	});
 
 	it("returns ok:true for the no-results error (valid empty search)", async () => {
