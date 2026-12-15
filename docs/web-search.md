@@ -267,6 +267,7 @@ Only the query *length* is logged at info level — queries can be sensitive.
 | **Firecrawl** | `location`; `tbs` | Uses `/v2/search`. Keyless-capable — see [Free tier](#free-tier-keyless-providers) |
 | **Nimble** | `search_depth`: `standard` (default), `lite`; `focus`: `general` (default), `news` | Key required. `POST https://sdk.nimbleway.com/v2/search`; `standard` enriches each result's description with richer per-result text; the separate `content` field requires `full_content`, which this adapter does not request. See [Nimble docs](https://docs.nimbleway.com/nimble-sdk/web-tools/search) |
 | **Linkup** | `depth`: `standard` (default), `flash`, `fast`, `deep` | Key required. `POST https://api.linkup.so/v1/search`; sends `outputType: "searchResults"`. `deep` costs roughly 5x a `standard` call. See [Linkup docs](https://docs.linkup.so/pages/documentation/endpoints/search/overview) |
+| **SearchApi** | `gl` (country), `hl` (language), `tbs` (time filter such as `qdr:d`) | Key required. `GET https://www.searchapi.io/api/v1/search` with `engine=google`; snippet-only. Domain filtering is applied client-side, and opaque `google.com/goto` redirect links are checked against SearchApi's `domain` field. See [SearchApi docs](https://www.searchapi.io/docs/google) |
 | **Perplexity** | `model` (default `sonar`) | **Listed but not implemented** — rows are accepted but the chain skips them |
 
 `maxResults` accepts 1–50 (default 10). The adapter requests
