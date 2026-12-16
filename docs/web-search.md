@@ -409,8 +409,9 @@ default 90 days), **not** the shorter payload window. Lower
 - **One search per helper request.** `max_uses` is read but not enforced; the
   proxy does one search and returns `end_turn`.
 - **`allowed_domains` / `blocked_domains` are best-effort.** Parallel receives
-  them as `source_policy`; Serper, Brave, Keenable and DeepSeek filter the
-  returned hits client-side; Tavily and Exa do not filter.
+  them as `source_policy`; Serper, Brave, Keenable, Nimble, Linkup, DeepSeek
+  and SearchApi filter the returned hits client-side; Tavily and Exa pass the
+  lists to the provider without post-filtering.
 - **No cost accounting.** `estimated_cost_usd` is not populated.
 - **Provider rows are not re-authenticated.** Replace a key by editing the
   provider (omitting `apiKey` keeps the stored one; `""` clears it). Keys are
