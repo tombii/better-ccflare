@@ -671,7 +671,7 @@ We recommend using one of the workarounds above until the npm bug is fixed.
 
 ### 🔎 Local Web Search
 - **Serve `web_search` yourself** - Claude Code's built-in web search sub-request is answered by your own search provider instead of Anthropic, so it is billed at your provider's price
-- **Provider fallback chain** - Tavily, Exa, Parallel, DeepSeek, Serper, Brave, Nimble and Linkup, tried in priority order with automatic cooldown on credentials/quota failures
+- **Provider fallback chain** - Tavily, Exa, Parallel, DeepSeek, Serper, Brave, Nimble, Linkup and SearchApi, tried in priority order with automatic cooldown on credentials/quota failures
 - **Safe fall-through** - if no provider can serve a search, the request goes upstream unchanged; a missed interception never breaks the tool
 - **Search traces** - every search is recorded (provider, result count, latency, status) and shown under **Search** in the dashboard
 - See [Web Search](docs/web-search.md)
@@ -845,6 +845,7 @@ Inspired by [snipeship/ccflare](https://github.com/snipeship/ccflare) - thanks f
 - [@omcdowell](https://github.com/omcdowell) — [#493](https://github.com/tombii/better-ccflare/pull/493)
 - [@chatoo2412](https://github.com/chatoo2412) — [#504](https://github.com/tombii/better-ccflare/pull/504), [#558](https://github.com/tombii/better-ccflare/pull/558)
 - [@csmithington](https://github.com/csmithington) — [#559](https://github.com/tombii/better-ccflare/pull/559), [#573](https://github.com/tombii/better-ccflare/pull/573)
+- [@gabsferreira](https://github.com/gabsferreira) — [#598](https://github.com/tombii/better-ccflare/pull/598)
 
 ## Contributing
 
