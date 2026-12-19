@@ -141,7 +141,7 @@ services:
   migrate:
     # Matches the repo pin (engines.bun / overrides.bun); this service runs the
     # PG migrations, so it must not lag the runtime the code targets.
-    image: oven/bun:1.4.5-alpine
+    image: oven/bun:1.5.0-alpine
     profiles: ["migrate"]
     depends_on:
       postgres:
