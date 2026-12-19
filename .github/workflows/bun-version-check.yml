@@ -121,6 +121,7 @@ jobs:
           - \`.bun-version\`: \`${CURRENT}\` → \`${LATEST}\`
           - \`package.json\`: \`packageManager\`, \`engines.bun\`, \`overrides.bun\` updated
           - \`bun.lock\` re-resolved
+          - \`docker-compose.postgres.yml\`: \`migrate\` image bumped
 
           Recent high/critical Bun advisories (GHSA list):
 
@@ -150,6 +151,11 @@ jobs:
 
             echo "$LATEST" > .bun-version
 
+            # Keep the compose `migrate` image on the same Bun; the guard makes
+            # a drifted image line fail the job instead of silently staying stale.
+            sed -i -E "s#(image: oven/bun:)[0-9.]+#\1${LATEST}#" docker-compose.postgres.yml
+            grep -q "oven/bun:${LATEST}" docker-compose.postgres.yml
+
             # Keep package.json in step with the pinned runtime. Inline with
             # `bun -e`: a heredoc body cannot be indented inside a YAML block
             # scalar without breaking either the YAML or the interpreter.
@@ -170,7 +176,7 @@ jobs:
             bun --version
             bun install
 
-            git add .bun-version package.json bun.lock
+            git add .bun-version package.json bun.lock docker-compose.postgres.yml
             git commit -m "chore: bump Bun to ${LATEST}"
             git push origin "$branch"
           fi
