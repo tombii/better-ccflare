@@ -61,7 +61,7 @@ interface SearchApiParams {
 	q: string;
 	gl?: string;
 	hl?: string;
-	tbs?: string;
+	time_period?: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -113,8 +113,8 @@ function buildSearchParams(
 	if (gl) params.gl = gl;
 	const hl = stringOption(config, "hl");
 	if (hl) params.hl = hl;
-	const tbs = stringOption(config, "tbs");
-	if (tbs) params.tbs = tbs;
+	const timePeriod = stringOption(config, "time_period");
+	if (timePeriod) params.time_period = timePeriod;
 	return params;
 }
 
@@ -159,7 +159,9 @@ async function getSearch(
 	url.searchParams.set("q", params.q);
 	if (params.gl) url.searchParams.set("gl", params.gl);
 	if (params.hl) url.searchParams.set("hl", params.hl);
-	if (params.tbs) url.searchParams.set("tbs", params.tbs);
+	if (params.time_period) {
+		url.searchParams.set("time_period", params.time_period);
+	}
 
 	let response: Response;
 	try {
