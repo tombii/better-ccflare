@@ -63,11 +63,11 @@ function makeAccount(overrides: Partial<Account> = {}): Account {
 	};
 }
 
-function makeRequestMeta(): RequestMeta {
+function makeRequestMeta(req: Request): RequestMeta {
 	return {
 		id: "req-1",
-		method: "POST",
-		path: "/v1/messages",
+		method: req.method,
+		path: new URL(req.url).pathname,
 		timestamp: Date.now(),
 		headers: new Headers(),
 		clientSessionId: "sess-1",
@@ -83,9 +83,14 @@ function makeRequestBody(model = "claude-sonnet-4-5") {
 	return new TextEncoder().encode(body).buffer;
 }
 
-function makeRequest(body: ArrayBuffer, headers: Record<string, string> = {}) {
-	return new Request("https://proxy.local/v1/messages", {
-		method: "POST",
+function makeRequest(
+	body: ArrayBuffer | null,
+	headers: Record<string, string> = {},
+	path = "/v1/messages",
+	method = "POST",
+) {
+	return new Request(`https://proxy.local${path}`, {
+		method,
 		body,
 		headers: { "Content-Type": "application/json", ...headers },
 	});
@@ -158,13 +163,13 @@ async function runProxy(
 	account: Account,
 	ctx: ProxyContext,
 	req: Request,
-	body: ArrayBuffer,
+	body: ArrayBuffer | null,
 ) {
 	return proxyWithAccount(
 		req,
-		new URL("https://proxy.local/v1/messages"),
+		new URL(req.url),
 		account,
-		makeRequestMeta(),
+		makeRequestMeta(req),
 		body,
 		() => undefined,
 		0,
@@ -342,5 +347,67 @@ describe("proxyWithAccount — org_permission_denied (403 permission_error)", ()
 		expect(result?.status).toBe(403);
 		expect(markCalls(ctx)).toHaveLength(0);
 		expect(account.rate_limited_until).toBeNull();
+	});
+
+	describe("paths other than /v1/messages", () => {
+		// A 403 without an error_code cannot be told apart here from "this
+		// endpoint is not enabled for you", which every account answers alike.
+		const codeLessBody = JSON.stringify({
+			type: "error",
+			error: {
+				type: "permission_error",
+				message: "This feature is not enabled for your organization.",
+			},
+		});
+
+		for (const [method, path] of [
+			["GET", "/v1/messages/batches"],
+			["POST", "/v1/messages/threads/thr_1/messages"],
+			["POST", "/v1/messages/evaluate_safeguards"],
+			["POST", "/v1/messages/some_future_endpoint"],
+		]) {
+			it(`passes a code-less 403 on ${method} ${path} through without benching`, async () => {
+				globalThis.fetch = mock(
+					async () =>
+						new Response(codeLessBody, {
+							status: 403,
+							headers: { "content-type": "application/json" },
+						}),
+				);
+
+				const ctx = makeCtx();
+				const account = makeAccount();
+				const body = method === "GET" ? null : makeRequestBody();
+				const req = makeRequest(body, {}, path, method);
+
+				const result = await runProxy(account, ctx, req, body);
+
+				expect(result?.status).toBe(403);
+				expect(await result?.text()).toBe(codeLessBody);
+				expect(markCalls(ctx)).toHaveLength(0);
+				expect(account.rate_limited_until).toBeNull();
+			});
+		}
+
+		// The path alone must not decide: the known code is authoritative anywhere.
+		for (const path of [
+			"/v1/messages/count_tokens",
+			"/v1/messages/threads/thr_1/messages",
+		]) {
+			it(`still benches on the org error_code on POST ${path}`, async () => {
+				globalThis.fetch = mock(async () => orgPermissionDenied403());
+
+				const ctx = makeCtx();
+				const account = makeAccount();
+				const body = makeRequestBody();
+				const req = makeRequest(body, {}, path);
+
+				const result = await runProxy(account, ctx, req, body);
+
+				expect(result).toBeNull();
+				expect(markCalls(ctx)).toHaveLength(1);
+				expect(markCalls(ctx)[0][2]).toBe("org_permission_denied");
+			});
+		}
 	});
 });

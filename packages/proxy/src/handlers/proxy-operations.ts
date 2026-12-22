@@ -2576,7 +2576,12 @@ async function proxyWithAccountAttempt(
 				// Passed un-cloned on purpose: the predicate clones internally and
 				// never consumes its argument, so wrapping it in another clone here
 				// would strand a tee branch for every non-matching 403 (issue #356).
-				(await isAnthropicOrgPermissionDenied(rawResponse))
+				// Off `/v1/messages` only the error_code counts: a code-less 403 there
+				// may reject just that endpoint, identically on every account, and
+				// failing over on it would bench the whole pool.
+				(await isAnthropicOrgPermissionDenied(rawResponse, {
+					requireErrorCode: url.pathname !== "/v1/messages",
+				}))
 			) {
 				let requestedModel: string | null = null;
 				if (effectiveBodyBuffer)
