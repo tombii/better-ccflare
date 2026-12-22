@@ -468,12 +468,12 @@ export const SEARCH_PROVIDER_CATALOG: readonly SearchProviderCatalogEntry[] = [
 				description: "Two-letter language code for interface language.",
 			},
 			{
-				key: "tbs",
-				label: "Time filter",
+				key: "time_period",
+				label: "Time period",
 				type: "text",
-				placeholder: "qdr:d",
+				placeholder: "last_day",
 				description:
-					"Time filter such as `qdr:h` (past hour), `qdr:d` (past day), `qdr:w` (past week).",
+					"One of `last_hour`, `last_day`, `last_week`, `last_month`, `last_year`. Leave blank for no time filter.",
 			},
 		],
 	},

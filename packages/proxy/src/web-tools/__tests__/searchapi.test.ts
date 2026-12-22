@@ -136,24 +136,24 @@ describe("searchapi adapter — request shape", () => {
 		expect(hits).toHaveLength(3);
 	});
 
-	it("forwards gl, hl and tbs only when configured", async () => {
+	it("forwards gl, hl and time_period only when configured", async () => {
 		stubFetch(() => jsonResponse({ organic_results: [] }));
 
 		await adapter.search(request(), {
 			...baseConfig,
-			extraConfig: { gl: "de", hl: "de", tbs: "qdr:d" },
+			extraConfig: { gl: "de", hl: "de", time_period: "last_day" },
 		});
 		await adapter.search(request(), baseConfig);
 
 		const params1 = urlParamsOf(calls[0]);
 		expect(params1.get("gl")).toBe("de");
 		expect(params1.get("hl")).toBe("de");
-		expect(params1.get("tbs")).toBe("qdr:d");
+		expect(params1.get("time_period")).toBe("last_day");
 
 		const params2 = urlParamsOf(calls[1]);
 		expect(params2.has("gl")).toBe(false);
 		expect(params2.has("hl")).toBe(false);
-		expect(params2.has("tbs")).toBe(false);
+		expect(params2.has("time_period")).toBe(false);
 	});
 });
 
