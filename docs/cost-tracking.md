@@ -49,6 +49,24 @@ The price catalogue better-ccflare prices requests with is readable at
 Prices tab renders the same data. Prices refresh on the
 `CF_PRICING_REFRESH_HOURS` schedule (see [configuration.md](configuration.md#additional-environment-variables)).
 
+## Prompt cache write TTLs
+
+Anthropic bills 5-minute cache writes at 1.25x the base input price and 1-hour
+writes at 2x ([pricing](https://platform.claude.com/docs/en/about-claude/pricing)).
+The catalogue's `cacheWrite` rate is the 5-minute one.
+
+When an upstream reports the breakdown in Anthropic's shape
+(`usage.cache_creation.ephemeral_1h_input_tokens`), the request row stores that
+count in `requests.cache_creation_1h_input_tokens`, a subset of
+`cache_creation_input_tokens`. The estimate prices it at 2x the model's input
+rate and the remainder at `cacheWrite`. The column is NULL when no breakdown is
+reported, and all cache writes of that request are priced at `cacheWrite`. Rows
+recorded before the column existed stay NULL and keep their stored cost.
+
+A cost the provider itself reports still takes precedence over the estimate. The
+cache savings figures on the insights page do not use the breakdown: they price
+all cache writes at `cacheWrite`.
+
 ## Plan value and per-key apportionment
 
 Each request is priced at public pay-per-token rates and then split by the

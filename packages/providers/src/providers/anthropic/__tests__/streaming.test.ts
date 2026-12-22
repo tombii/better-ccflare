@@ -543,6 +543,40 @@ describe("AnthropicProvider — streaming.test.ts", () => {
 			expect(usage?.totalTokens).toBe(135);
 			expect(usage?.completionTokens).toBe(20);
 		});
+
+		it.each([
+			[
+				"SSE message_start",
+				"text/event-stream",
+				(usage: object) =>
+					`event: message_start\ndata: ${JSON.stringify({ type: "message_start", message: { model: "claude-opus-4-5", usage } })}\n\n`,
+			],
+			[
+				"JSON",
+				"application/json",
+				(usage: object) => JSON.stringify({ model: "claude-opus-4-5", usage }),
+			],
+		])(
+			"%s: reports the 1h cache-write breakdown",
+			async (_, contentType, body) => {
+				const response = new Response(
+					body({
+						input_tokens: 100,
+						output_tokens: 20,
+						cache_creation_input_tokens: 10,
+						cache_creation: {
+							ephemeral_5m_input_tokens: 4,
+							ephemeral_1h_input_tokens: 6,
+						},
+					}),
+					{ headers: { "content-type": contentType } },
+				);
+
+				const usage = await provider.extractUsageInfo(response);
+
+				expect(usage?.cacheCreation1hInputTokens).toBe(6);
+			},
+		);
 	});
 
 	// ─────────────────────────────────────────────
