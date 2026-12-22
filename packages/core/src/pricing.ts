@@ -192,6 +192,39 @@ const BUNDLED_PRICING: ApiResponse = {
 					cache_write: 12.5,
 				},
 			},
+			// NOTE: literal IDs rather than CLAUDE_MODEL_IDS, which also feeds the
+			// model pickers. Mythos has limited availability, so it is priced here
+			// (models.dev omits it) without being offered for selection.
+			"claude-mythos-5": {
+				id: "claude-mythos-5",
+				name: "Claude Mythos 5",
+				cost: {
+					input: 10,
+					output: 50,
+					cache_read: 1,
+					cache_write: 12.5,
+				},
+			},
+			"claude-mythos-5-1": {
+				id: "claude-mythos-5-1",
+				name: "Claude Mythos 5.1",
+				cost: {
+					input: 10,
+					output: 50,
+					cache_read: 0.25,
+					cache_write: 12.5,
+				},
+			},
+			"claude-mythos-5-2": {
+				id: "claude-mythos-5-2",
+				name: "Claude Mythos 5.2",
+				cost: {
+					input: 8,
+					output: 40,
+					cache_read: 0.2,
+					cache_write: 10,
+				},
+			},
 		},
 	},
 };
