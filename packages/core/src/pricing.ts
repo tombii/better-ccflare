@@ -18,6 +18,24 @@ export interface TokenBreakdown {
 	outputTokens?: number;
 	cacheReadInputTokens?: number;
 	cacheCreationInputTokens?: number;
+	/** Subset of `cacheCreationInputTokens` written with a 1h TTL. */
+	cacheCreation1hInputTokens?: number;
+}
+
+/**
+ * The 1h-TTL cache writes of an Anthropic-shaped `usage` object
+ * (`cache_creation.ephemeral_1h_input_tokens`), or undefined when the upstream
+ * reports no TTL breakdown.
+ */
+export function readCacheCreation1hInputTokens(
+	usage: unknown,
+): number | undefined {
+	const tokens = (
+		usage as {
+			cache_creation?: { ephemeral_1h_input_tokens?: unknown } | null;
+		} | null
+	)?.cache_creation?.ephemeral_1h_input_tokens;
+	return typeof tokens === "number" ? tokens : undefined;
 }
 
 interface ModelCost {
@@ -1155,8 +1173,15 @@ export async function estimateCostUSD(
 		}
 
 		if (tokens.cacheCreationInputTokens) {
-			const rate = await getCostRate(modelId, "cache_write");
-			totalCost += tokens.cacheCreationInputTokens * rate;
+			const oneHourTokens = tokens.cacheCreation1hInputTokens ?? 0;
+			const writeRate = await getCostRate(modelId, "cache_write");
+			// NOTE: Anthropic bills 1h cache writes at 2x the base input price; the
+			// catalogue's cache_write is the 5m rate.
+			// https://platform.claude.com/docs/en/about-claude/pricing
+			const oneHourRate = 2 * (await getCostRate(modelId, "input"));
+			totalCost +=
+				(tokens.cacheCreationInputTokens - oneHourTokens) * writeRate +
+				oneHourTokens * oneHourRate;
 		}
 
 		return isCostTrackingEnabled() && trackingEpoch === getCostTrackingEpoch()

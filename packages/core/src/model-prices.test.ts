@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { CLAUDE_MODEL_IDS } from "./models";
 import {
 	estimateCostUSD,
 	getModelRates,
@@ -97,6 +98,27 @@ describe("model prices catalogue", () => {
 					cacheCreationInputTokens: 1_000_000,
 				}),
 			).toBe(13);
+		} finally {
+			fetch.mockRestore();
+			if (offline === undefined) delete process.env.CF_PRICING_OFFLINE;
+			else process.env.CF_PRICING_OFFLINE = offline;
+		}
+	});
+
+	it("prices the 1h cache-write portion at 2x input and the rest at cache_write", async () => {
+		const offline = process.env.CF_PRICING_OFFLINE;
+		process.env.CF_PRICING_OFFLINE = "1";
+		const fetch = spyOn(globalThis, "fetch").mockRejectedValue(
+			new Error("offline"),
+		);
+		try {
+			// Bundled Haiku 4.5: input $1, cache_write $1.25 per 1M tokens.
+			expect(
+				await estimateCostUSD(CLAUDE_MODEL_IDS.HAIKU_4_5, {
+					cacheCreationInputTokens: 1_000_000,
+					cacheCreation1hInputTokens: 400_000,
+				}),
+			).toBeCloseTo(0.6 * 1.25 + 0.4 * 2, 10);
 		} finally {
 			fetch.mockRestore();
 			if (offline === undefined) delete process.env.CF_PRICING_OFFLINE;
