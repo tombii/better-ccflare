@@ -845,7 +845,7 @@ Inspired by [snipeship/ccflare](https://github.com/snipeship/ccflare) - thanks f
 - [@omcdowell](https://github.com/omcdowell) — [#493](https://github.com/tombii/better-ccflare/pull/493)
 - [@chatoo2412](https://github.com/chatoo2412) — [#504](https://github.com/tombii/better-ccflare/pull/504), [#558](https://github.com/tombii/better-ccflare/pull/558)
 - [@csmithington](https://github.com/csmithington) — [#559](https://github.com/tombii/better-ccflare/pull/559), [#573](https://github.com/tombii/better-ccflare/pull/573)
-- [@gabsferreira](https://github.com/gabsferreira) — [#598](https://github.com/tombii/better-ccflare/pull/598)
+- [@gabsferreira](https://github.com/gabsferreira) — [#598](https://github.com/tombii/better-ccflare/pull/598), [#601](https://github.com/tombii/better-ccflare/pull/601)
 
 ## Contributing
 
