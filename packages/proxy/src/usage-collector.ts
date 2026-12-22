@@ -4,6 +4,7 @@ import {
 	getCostTrackingEpoch,
 	isCostTrackingEnabled,
 	isCredentialMaskingEnabled,
+	readCacheCreation1hInputTokens,
 	redactCredentialsResponseText,
 	TIME_CONSTANTS,
 } from "@better-ccflare/core";
@@ -56,6 +57,7 @@ interface RequestState {
 		inputTokens?: number;
 		cacheReadInputTokens?: number;
 		cacheCreationInputTokens?: number;
+		cacheCreation1hInputTokens?: number;
 		outputTokens?: number;
 		outputTokensComputed?: number;
 		totalTokens?: number;
@@ -239,6 +241,8 @@ function extractUsageFromJson(
 	state.usage.cacheReadInputTokens = usageObj.cache_read_input_tokens ?? 0;
 	state.usage.cacheCreationInputTokens =
 		usageObj.cache_creation_input_tokens ?? 0;
+	state.usage.cacheCreation1hInputTokens =
+		readCacheCreation1hInputTokens(usageObj);
 	state.usage.outputTokens = usageObj.output_tokens ?? 0;
 
 	// Calculate total tokens
@@ -291,6 +295,8 @@ function extractUsageFromData(
 				state.usage.cacheReadInputTokens = usage.cache_read_input_tokens || 0;
 				state.usage.cacheCreationInputTokens =
 					usage.cache_creation_input_tokens || 0;
+				state.usage.cacheCreation1hInputTokens =
+					readCacheCreation1hInputTokens(usage);
 				state.usage.outputTokens = usage.output_tokens || 0;
 			}
 			if (parsed.message?.model) {
@@ -388,6 +394,9 @@ function extractUsageFromData(
 				state.usage.cacheCreationInputTokens =
 					parsed.usage.cache_creation_input_tokens;
 			}
+			state.usage.cacheCreation1hInputTokens =
+				readCacheCreation1hInputTokens(parsed.usage) ??
+				state.usage.cacheCreation1hInputTokens;
 		}
 	} catch {
 		// Silent fail for non-JSON lines
@@ -915,6 +924,8 @@ export class UsageCollector {
 								outputTokens: finalOutputTokens,
 								cacheReadInputTokens: state.usage.cacheReadInputTokens,
 								cacheCreationInputTokens: state.usage.cacheCreationInputTokens,
+								cacheCreation1hInputTokens:
+									state.usage.cacheCreation1hInputTokens,
 							}),
 					);
 					state.usage.costUsd = state.usage.providerCostUsd ?? estimate;
@@ -1110,6 +1121,8 @@ export class UsageCollector {
 								outputTokens: state.usage.outputTokens,
 								cacheReadInputTokens: state.usage.cacheReadInputTokens,
 								cacheCreationInputTokens: state.usage.cacheCreationInputTokens,
+								cacheCreation1hInputTokens:
+									state.usage.cacheCreation1hInputTokens,
 								tokensPerSecond: state.usage.tokensPerSecond,
 								providerServed: state.usage.providerServed,
 								completionTier: state.usage.completionTier,
