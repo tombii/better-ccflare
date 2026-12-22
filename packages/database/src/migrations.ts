@@ -208,6 +208,7 @@ export function ensureSchema(db: Database): void {
 			input_tokens INTEGER DEFAULT 0,
 			cache_read_input_tokens INTEGER DEFAULT 0,
 			cache_creation_input_tokens INTEGER DEFAULT 0,
+			cache_creation_1h_input_tokens INTEGER,
 			output_tokens INTEGER DEFAULT 0,
 			agent_used TEXT,
 			project TEXT,
@@ -1823,6 +1824,15 @@ export function runMigrations(db: Database, dbPath?: string): void {
 		if (!requestsColumnNames.includes("completion_tier")) {
 			db.prepare("ALTER TABLE requests ADD COLUMN completion_tier TEXT").run();
 			log.info("Added completion_tier column to requests table");
+		}
+
+		// NOTE: no DEFAULT, unlike the other token columns: NULL means the TTL
+		// breakdown is unknown, while 0 is a reported value.
+		if (!requestsColumnNames.includes("cache_creation_1h_input_tokens")) {
+			db.prepare(
+				"ALTER TABLE requests ADD COLUMN cache_creation_1h_input_tokens INTEGER",
+			).run();
+			log.info("Added cache_creation_1h_input_tokens column to requests table");
 		}
 
 		// Add the binary payload column to request_payloads if it doesn't exist.
