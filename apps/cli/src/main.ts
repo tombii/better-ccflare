@@ -1155,6 +1155,8 @@ Examples:
 				"sonnet-4.5": CLAUDE_MODEL_IDS.SONNET_4_5,
 				"sonnet-4.6": CLAUDE_MODEL_IDS.SONNET_4_6,
 				"sonnet-5": CLAUDE_MODEL_IDS.SONNET_5,
+				"opus-5.6": CLAUDE_MODEL_IDS.OPUS_5_6,
+				"sonnet-5.6": CLAUDE_MODEL_IDS.SONNET_5_6,
 			};
 
 			const fullModel = modelMap[parsed.setModel];

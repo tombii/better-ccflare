@@ -102,6 +102,16 @@ const BUNDLED_PRICING: ApiResponse = {
 					cache_write: 3.75,
 				},
 			},
+			[CLAUDE_MODEL_IDS.SONNET_5_6]: {
+				id: CLAUDE_MODEL_IDS.SONNET_5_6,
+				name: MODEL_DISPLAY_NAMES[CLAUDE_MODEL_IDS.SONNET_5_6],
+				cost: {
+					input: 2,
+					output: 10,
+					cache_read: 0.1,
+					cache_write: 2.5,
+				},
+			},
 			[CLAUDE_MODEL_IDS.OPUS_4]: {
 				id: CLAUDE_MODEL_IDS.OPUS_4,
 				name: MODEL_DISPLAY_NAMES[CLAUDE_MODEL_IDS.OPUS_4],
@@ -160,6 +170,16 @@ const BUNDLED_PRICING: ApiResponse = {
 					output: 25,
 					cache_read: 0.5,
 					cache_write: 6.25,
+				},
+			},
+			[CLAUDE_MODEL_IDS.OPUS_5_6]: {
+				id: CLAUDE_MODEL_IDS.OPUS_5_6,
+				name: MODEL_DISPLAY_NAMES[CLAUDE_MODEL_IDS.OPUS_5_6],
+				cost: {
+					input: 4,
+					output: 20,
+					cache_read: 0.2,
+					cache_write: 5,
 				},
 			},
 			[CLAUDE_MODEL_IDS.FABLE_5]: {
