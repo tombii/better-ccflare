@@ -154,4 +154,43 @@ describe("isAnthropicOrgPermissionDenied", () => {
 
 		expect(await isAnthropicOrgPermissionDenied(response)).toBe(false);
 	});
+
+	describe("with requireErrorCode", () => {
+		const check = (body: unknown) =>
+			isAnthropicOrgPermissionDenied(jsonResponse(403, body), {
+				requireErrorCode: true,
+			});
+
+		it("returns true for the known error_code", async () => {
+			expect(await check(OAUTH_NOT_ALLOWED_BODY)).toBe(true);
+		});
+
+		it("returns false when there is no details object", async () => {
+			expect(await check(SUBSCRIPTION_DISABLED_BODY)).toBe(false);
+		});
+
+		it("returns false when details carries no error_code", async () => {
+			expect(
+				await check({
+					type: "error",
+					error: {
+						type: "permission_error",
+						details: { error_visibility: "user_facing" },
+					},
+				}),
+			).toBe(false);
+		});
+
+		it("returns false for an unrecognized error_code", async () => {
+			expect(
+				await check({
+					type: "error",
+					error: {
+						type: "permission_error",
+						details: { error_code: "some_other_scoped_restriction" },
+					},
+				}),
+			).toBe(false);
+		});
+	});
 });

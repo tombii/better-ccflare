@@ -157,7 +157,15 @@ const ORG_PERMISSION_DENIED_ERROR_CODE = "oauth_not_allowed_for_organization";
  * scoped/per-request permission rejection Anthropic hasn't been observed to
  * send yet — does NOT match and falls through to the pre-existing
  * pass-through behavior instead of benching the account on an unproven
- * cause. Only a body with no error_code, or the one known code, benches.
+ * cause. Only a body with no error_code, or the one known code, matches.
+ *
+ * `requireErrorCode` drops the no-error_code form. The proxy sets it for every
+ * path except `/v1/messages`, the only one the code-less body was observed on:
+ * elsewhere such a 403 cannot be told apart from "this endpoint is not enabled
+ * for you", which every account answers identically, so benching on it drains
+ * the pool (issue #301 again). Accepted trade-off: a real org block answering
+ * another path without a code is passed through to the client, and the account
+ * is benched only on its next `/v1/messages` request.
  *
  * Narrow by construction in two more ways:
  *   - A non-JSON 403 (edge/WAF block page) does NOT match. Such a block
@@ -170,6 +178,7 @@ const ORG_PERMISSION_DENIED_ERROR_CODE = "oauth_not_allowed_for_organization";
  */
 export async function isAnthropicOrgPermissionDenied(
 	response: Response,
+	options: { requireErrorCode?: boolean } = {},
 ): Promise<boolean> {
 	if (response.status !== 403) return false;
 	try {
@@ -179,7 +188,8 @@ export async function isAnthropicOrgPermissionDenied(
 		if (json?.error?.type !== "permission_error") return false;
 		const errorCode = json?.error?.details?.error_code;
 		return (
-			errorCode === undefined || errorCode === ORG_PERMISSION_DENIED_ERROR_CODE
+			(errorCode === undefined && !options.requireErrorCode) ||
+			errorCode === ORG_PERMISSION_DENIED_ERROR_CODE
 		);
 	} catch {
 		return false;
