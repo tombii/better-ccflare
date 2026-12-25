@@ -3,6 +3,7 @@ import {
 	estimateCostUSD,
 	getStreamReadTimeoutMs,
 	mapModelName,
+	readCacheCreation1hInputTokens,
 	TIME_CONSTANTS,
 } from "@better-ccflare/core";
 import { sanitizeProxyHeaders } from "@better-ccflare/http-common";
@@ -327,6 +328,7 @@ export abstract class BaseAnthropicCompatibleProvider extends BaseProvider {
 		inputTokens?: number;
 		cacheReadInputTokens?: number;
 		cacheCreationInputTokens?: number;
+		cacheCreation1hInputTokens?: number;
 		outputTokens?: number;
 	} | null> {
 		try {
@@ -349,6 +351,9 @@ export abstract class BaseAnthropicCompatibleProvider extends BaseProvider {
 			const inputTokens = json.usage.input_tokens || 0;
 			const cacheCreationInputTokens =
 				json.usage.cache_creation_input_tokens || 0;
+			const cacheCreation1hInputTokens = readCacheCreation1hInputTokens(
+				json.usage,
+			);
 			const cacheReadInputTokens = json.usage.cache_read_input_tokens || 0;
 			const outputTokens = json.usage.output_tokens || 0;
 
@@ -367,6 +372,7 @@ export abstract class BaseAnthropicCompatibleProvider extends BaseProvider {
 						outputTokens,
 						cacheReadInputTokens,
 						cacheCreationInputTokens,
+						cacheCreation1hInputTokens,
 					});
 				} catch (error) {
 					log.warn(`Failed to calculate cost for model ${model}:`, error);
@@ -381,6 +387,7 @@ export abstract class BaseAnthropicCompatibleProvider extends BaseProvider {
 				inputTokens,
 				cacheReadInputTokens,
 				cacheCreationInputTokens,
+				cacheCreation1hInputTokens,
 				outputTokens,
 				costUsd,
 			};
@@ -411,6 +418,7 @@ export abstract class BaseAnthropicCompatibleProvider extends BaseProvider {
 		inputTokens?: number;
 		cacheReadInputTokens?: number;
 		cacheCreationInputTokens?: number;
+		cacheCreation1hInputTokens?: number;
 		outputTokens?: number;
 	} | null> {
 		const reader = clone.body?.getReader();
@@ -434,6 +442,7 @@ export abstract class BaseAnthropicCompatibleProvider extends BaseProvider {
 			input_tokens?: number;
 			output_tokens?: number;
 			cache_creation_input_tokens?: number;
+			cache_creation_1h_input_tokens?: number;
 			cache_read_input_tokens?: number;
 			model?: string;
 		} | null = null;
@@ -542,6 +551,8 @@ export abstract class BaseAnthropicCompatibleProvider extends BaseProvider {
 										output_tokens: data.message.usage.output_tokens,
 										cache_creation_input_tokens:
 											data.message.usage.cache_creation_input_tokens,
+										cache_creation_1h_input_tokens:
+											readCacheCreation1hInputTokens(data.message.usage),
 										cache_read_input_tokens:
 											data.message.usage.cache_read_input_tokens,
 										model: data.message.model,
@@ -631,6 +642,8 @@ export abstract class BaseAnthropicCompatibleProvider extends BaseProvider {
 			0;
 		const cacheCreationInputTokens =
 			messageStartUsage?.cache_creation_input_tokens || 0;
+		const cacheCreation1hInputTokens =
+			messageStartUsage?.cache_creation_1h_input_tokens;
 		const outputTokens =
 			finalUsage.output_tokens || messageStartUsage?.output_tokens || 0;
 
@@ -648,6 +661,7 @@ export abstract class BaseAnthropicCompatibleProvider extends BaseProvider {
 					outputTokens,
 					cacheReadInputTokens,
 					cacheCreationInputTokens,
+					cacheCreation1hInputTokens,
 				});
 			} catch (error) {
 				log.warn(`Failed to calculate cost for model ${model}:`, error);
@@ -662,6 +676,7 @@ export abstract class BaseAnthropicCompatibleProvider extends BaseProvider {
 			inputTokens,
 			cacheReadInputTokens,
 			cacheCreationInputTokens,
+			cacheCreation1hInputTokens,
 			outputTokens,
 			costUsd,
 		};

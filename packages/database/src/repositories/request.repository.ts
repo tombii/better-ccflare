@@ -196,6 +196,11 @@ export interface RequestData {
 		inputTokens?: number;
 		cacheReadInputTokens?: number;
 		cacheCreationInputTokens?: number;
+		/**
+		 * 1h-TTL subset of `cacheCreationInputTokens`. Absent when the upstream
+		 * reports no TTL breakdown; 0 is a reported value.
+		 */
+		cacheCreation1hInputTokens?: number;
 		outputTokens?: number;
 		tokensPerSecond?: number;
 		/**
@@ -239,7 +244,7 @@ export class RequestRepository extends BaseRepository<RequestData> {
 				id, timestamp, method, path, account_used,
 				status_code, success, error_message, response_time_ms, failover_attempts,
 				model, prompt_tokens, completion_tokens, total_tokens, cost_usd,
-				input_tokens, cache_read_input_tokens, cache_creation_input_tokens, output_tokens,
+				input_tokens, cache_read_input_tokens, cache_creation_input_tokens, cache_creation_1h_input_tokens, output_tokens,
 				agent_used, output_tokens_per_second, api_key_id, api_key_name, project,
 				billing_type, combo_name, original_model, applied_model,
 				project_attribution_source, agent_attribution_source,
@@ -248,7 +253,7 @@ export class RequestRepository extends BaseRepository<RequestData> {
 				gateway_hint_prev_tool_durations, gateway_hint_compaction,
 				gateway_hint_context_compacted, provider_served, completion_tier, limit_model, spend_recorded_at
 			)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (id) DO UPDATE SET
 				timestamp = EXCLUDED.timestamp,
 				method = EXCLUDED.method,
@@ -267,6 +272,7 @@ export class RequestRepository extends BaseRepository<RequestData> {
 				input_tokens = EXCLUDED.input_tokens,
 				cache_read_input_tokens = EXCLUDED.cache_read_input_tokens,
 				cache_creation_input_tokens = EXCLUDED.cache_creation_input_tokens,
+				cache_creation_1h_input_tokens = EXCLUDED.cache_creation_1h_input_tokens,
 				output_tokens = EXCLUDED.output_tokens,
 				output_tokens_per_second = EXCLUDED.output_tokens_per_second,
 				api_key_id = EXCLUDED.api_key_id,
@@ -337,6 +343,8 @@ export class RequestRepository extends BaseRepository<RequestData> {
 				usage?.inputTokens || null,
 				usage?.cacheReadInputTokens || null,
 				usage?.cacheCreationInputTokens || null,
+				// NOTE: `??`, not `||`: a reported zero differs from no breakdown.
+				usage?.cacheCreation1hInputTokens ?? null,
 				usage?.outputTokens || null,
 				data.agentUsed || null,
 				usage?.tokensPerSecond || null,
@@ -382,6 +390,7 @@ export class RequestRepository extends BaseRepository<RequestData> {
 				input_tokens = COALESCE(?, input_tokens),
 				cache_read_input_tokens = COALESCE(?, cache_read_input_tokens),
 				cache_creation_input_tokens = COALESCE(?, cache_creation_input_tokens),
+				cache_creation_1h_input_tokens = COALESCE(?, cache_creation_1h_input_tokens),
 				output_tokens = COALESCE(?, output_tokens),
 				output_tokens_per_second = COALESCE(?, output_tokens_per_second),
 				provider_served = COALESCE(?, provider_served),
@@ -397,6 +406,7 @@ export class RequestRepository extends BaseRepository<RequestData> {
 				usage.inputTokens || null,
 				usage.cacheReadInputTokens || null,
 				usage.cacheCreationInputTokens || null,
+				usage.cacheCreation1hInputTokens ?? null,
 				usage.outputTokens || null,
 				usage.tokensPerSecond || null,
 				usage.providerServed || null,

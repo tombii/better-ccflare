@@ -120,6 +120,7 @@ export {
 	listModelPrices,
 	type ModelPriceEntry,
 	type ModelRates,
+	readCacheCreation1hInputTokens,
 	resetNanoGPTPricingCacheForTest,
 	setPricingLogger,
 	type TokenBreakdown,

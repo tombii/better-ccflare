@@ -144,6 +144,7 @@ export async function ensureSchemaPg(adapter: BunSqlAdapter): Promise<void> {
 			input_tokens INTEGER DEFAULT 0,
 			cache_read_input_tokens INTEGER DEFAULT 0,
 			cache_creation_input_tokens INTEGER DEFAULT 0,
+			cache_creation_1h_input_tokens INTEGER,
 			output_tokens INTEGER DEFAULT 0,
 			agent_used TEXT,
 			api_key_id TEXT,
@@ -1600,6 +1601,12 @@ export async function runMigrationsPg(adapter: BunSqlAdapter): Promise<void> {
 			table: "requests",
 			column: "completion_tier",
 			definition: "ALTER TABLE requests ADD COLUMN completion_tier TEXT",
+		},
+		{
+			table: "requests",
+			column: "cache_creation_1h_input_tokens",
+			definition:
+				"ALTER TABLE requests ADD COLUMN cache_creation_1h_input_tokens INTEGER",
 		},
 		{
 			table: "request_payloads",

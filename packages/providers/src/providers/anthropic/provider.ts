@@ -1,6 +1,7 @@
 import {
 	BUFFER_SIZES,
 	mapModelName,
+	readCacheCreation1hInputTokens,
 	validateEndpointUrl,
 } from "@better-ccflare/core";
 import { sanitizeProxyHeaders } from "@better-ccflare/http-common";
@@ -762,6 +763,7 @@ export class AnthropicProvider extends BaseProvider {
 		inputTokens?: number;
 		cacheReadInputTokens?: number;
 		cacheCreationInputTokens?: number;
+		cacheCreation1hInputTokens?: number;
 		outputTokens?: number;
 	} | null> {
 		try {
@@ -919,6 +921,8 @@ export class AnthropicProvider extends BaseProvider {
 										inputTokens,
 										cacheReadInputTokens,
 										cacheCreationInputTokens,
+										cacheCreation1hInputTokens:
+											readCacheCreation1hInputTokens(usage),
 										outputTokens,
 									};
 								}
@@ -969,6 +973,9 @@ export class AnthropicProvider extends BaseProvider {
 					inputTokens,
 					cacheReadInputTokens,
 					cacheCreationInputTokens,
+					cacheCreation1hInputTokens: readCacheCreation1hInputTokens(
+						json.usage,
+					),
 					outputTokens,
 				};
 			}

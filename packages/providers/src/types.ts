@@ -180,6 +180,7 @@ export interface Provider {
 		inputTokens?: number;
 		cacheReadInputTokens?: number;
 		cacheCreationInputTokens?: number;
+		cacheCreation1hInputTokens?: number;
 		outputTokens?: number;
 	} | null>;
 
@@ -197,6 +198,7 @@ export interface Provider {
 		inputTokens?: number;
 		cacheReadInputTokens?: number;
 		cacheCreationInputTokens?: number;
+		cacheCreation1hInputTokens?: number;
 		outputTokens?: number;
 	} | null>;
 
