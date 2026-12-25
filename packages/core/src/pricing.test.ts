@@ -448,6 +448,22 @@ describe("getModelRates", () => {
 		});
 	});
 
+	it.each([
+		["claude-mythos-5-2", 8, 40, 10, 0.2],
+		["claude-mythos-5-1", 10, 50, 12.5, 0.25],
+		["claude-mythos-5", 10, 50, 12.5, 1],
+	])(
+		"bundles rates for %s, which models.dev does not list",
+		async (model, input, output, cacheWrite, cacheRead) => {
+			expect(await getModelRates(model)).toEqual({
+				input,
+				output,
+				cacheRead,
+				cacheWrite,
+			});
+		},
+	);
+
 	it("lists bundled models locally without fetching either catalogue", async () => {
 		const models = await listLocalCatalogueModelIds();
 		expect(models).toContain("MiniMax-M2");
