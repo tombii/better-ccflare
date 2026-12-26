@@ -137,13 +137,15 @@ describe("issue #273 — Group A: helper contract", () => {
 // thinking-signature, cache_control and reasoning retries drain a `discarded`
 // local rather than the `rawResponse`/`retried` bindings, so that a throwing
 // re-issue still leaves the original response readable for the client; those
-// sites are not matched by the binding-name pattern below, hence 25 - 3.
+// sites are not matched by the binding-name pattern below. 26 is a substitute
+// model reporting that the request exceeds its context window: the classifier
+// reads a clone, so the original is discarded before failing over. Hence 26 - 3.
 // ---------------------------------------------------------------------------
 
-const EXPECTED_SITE_COUNT = 22;
+const EXPECTED_SITE_COUNT = 23;
 
 describe("issue #273 — Group B: call-site coverage in proxy-operations.ts", () => {
-	it("proxy-operations.ts has exactly 22 cancelDiscardedResponseBody call sites", () => {
+	it("proxy-operations.ts has exactly 23 cancelDiscardedResponseBody call sites", () => {
 		const source = readFileSync(
 			"packages/proxy/src/handlers/proxy-operations.ts",
 			"utf-8",

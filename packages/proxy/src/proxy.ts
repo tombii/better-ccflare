@@ -74,6 +74,14 @@ import {
 } from "./handlers";
 import { setApiKeyRoutedSpendCheck } from "./handlers/api-key-spend-routing";
 import {
+	COMPACT_BEFORE_LARGER_FALLBACK_ENV_VAR,
+	claimCompactionRequest,
+	createContextOverflowResponse,
+	createContextWindowCheck,
+	getHeaderSessionId,
+} from "./handlers/context-window";
+import { getModelCooldownUntil } from "./handlers/model-cooldown";
+import {
 	completeRateLimitProbe,
 	getRateLimitProbeAdmission,
 	wouldSuppressProbe,
@@ -92,6 +100,13 @@ import {
 import { maybeInterceptWebSearch } from "./web-tools/intercept";
 
 export type { ProxyContext } from "./handlers";
+
+/**
+ * How long a larger model may stay unavailable before an oversized request is
+ * answered as a context overflow. Shorter outages stay retryable, because
+ * compacting a conversation loses detail and waiting does not.
+ */
+const LONG_OUTAGE_MS = 10 * 60 * 1000;
 
 const log = new Logger("Proxy");
 
@@ -1662,6 +1677,7 @@ async function handleProxyRequest(
 		attemptedPairs.add(candidatePairKey(accountId, modelOverride));
 		// proxyWithAccount stamps visionRejected per attempt; read it back after.
 		requestMeta.visionRejected = false;
+		requestMeta.contextOverflow = undefined;
 	};
 
 	/**
@@ -1835,6 +1851,112 @@ async function handleProxyRequest(
 			requestMeta.comboName ?? null,
 		);
 
+	const contextCheck = createContextWindowCheck(requestBodyContext);
+	const skippedWindows: number[] = [];
+	const overflowedPairs = new Set<string>();
+	let upstreamOverflow: string | undefined;
+	const tooSmallWindow = (modelOverride: string | null): number | null =>
+		modelOverride && !url.pathname.endsWith("/count_tokens")
+			? contextCheck.tooSmallWindow(modelOverride)
+			: null;
+	const contextOverflowResponse = (detail: string) =>
+		createContextOverflowResponse(
+			options?.trustedNativeResponses ||
+				url.pathname.endsWith("/chat/completions")
+				? "openai"
+				: "anthropic",
+			detail,
+		);
+
+	/** The candidates not known to be too small for this request. */
+	const pairsThatCouldHoldRequest = (): string[] => {
+		const pairs = new Set([...attemptedPairs, ...deferredCandidates.keys()]);
+		for (const deferred of getDeferredCandidates(requestMeta)) {
+			pairs.add(candidatePairKey(deferred.accountId, deferred.modelOverride));
+		}
+		return [...pairs].filter(
+			(pair) =>
+				!overflowedPairs.has(pair) &&
+				tooSmallWindow(pair.slice(pair.indexOf("\u0000") + 1)) === null,
+		);
+	};
+
+	/** Whether every pair is out for longer than {@link LONG_OUTAGE_MS}. */
+	const allInLongOutage = async (pairs: string[]): Promise<boolean> => {
+		if (pairs.length === 0) return true;
+		const current = new Map(
+			(await ctx.dbOps.getAllAccounts()).map((acc) => [acc.id, acc]),
+		);
+		const longOutageFrom = Date.now() + LONG_OUTAGE_MS;
+		return pairs.every((pair) => {
+			const separator = pair.indexOf("\u0000");
+			const accountId = pair.slice(0, separator);
+			const until = Math.max(
+				current.get(accountId)?.rate_limited_until ?? 0,
+				getModelCooldownUntil(accountId, pair.slice(separator + 1)) ?? 0,
+			);
+			return until >= longOutageFrom;
+		});
+	};
+
+	const refuseAsOverflow = (detail: string): Promise<Response> =>
+		returnRefusal(
+			contextOverflowResponse(detail),
+			"context_length_exceeded",
+			Math.max(0, attempted - 1),
+			requestMeta.comboName ?? null,
+		);
+
+	/**
+	 * The overflow answer when size is what stopped this request: a candidate was
+	 * too small (skipped, or its upstream said so), and every candidate that could
+	 * hold the request is in a long outage. Null keeps the retryable answer.
+	 */
+	const contextOverflowVerdict = async (): Promise<Response | null> => {
+		if (skippedWindows.length === 0 && !upstreamOverflow) return null;
+		if (!(await allInLongOutage(pairsThatCouldHoldRequest()))) return null;
+		return refuseAsOverflow(
+			upstreamOverflow ??
+				`${contextCheck.inputTokens()} tokens > ${Math.max(...skippedWindows)} maximum`,
+		);
+	};
+
+	/**
+	 * Asks the client to compact when the best available substitute is too small,
+	 * so the conversation stays on it instead of moving down to a larger one.
+	 *
+	 * Null lets the next slot take the full request: the operator did not opt in,
+	 * the session is unknown or was
+	 * just asked (this is then usually its summary request), or a slot ahead of
+	 * this one returns soon enough that compacting would lose detail for nothing.
+	 */
+	const requestCompaction = async (
+		accountId: string,
+		modelOverride: string | null,
+		detail: string,
+	): Promise<Response | null> => {
+		if (process.env[COMPACT_BEFORE_LARGER_FALLBACK_ENV_VAR] !== "1")
+			return null;
+		const sessionId =
+			requestMeta.clientSessionId ?? getHeaderSessionId(req.headers);
+		if (!sessionId || url.pathname.endsWith("/count_tokens")) return null;
+		const order = (comboInfo?.definitionSlots ?? []).map((slot) =>
+			candidatePairKey(slot.accountId, slot.modelOverride),
+		);
+		const ahead = new Set(
+			order.slice(0, order.indexOf(candidatePairKey(accountId, modelOverride))),
+		);
+		const largerAhead = pairsThatCouldHoldRequest().filter((pair) =>
+			ahead.has(pair),
+		);
+		if (!(await allInLongOutage(largerAhead))) return null;
+		if (!claimCompactionRequest(sessionId)) return null;
+		log.info(
+			`Asking session ${sessionId} to compact for model "${modelOverride}": ${detail}`,
+		);
+		return refuseAsOverflow(detail);
+	};
+
 	// A terminal CodeBuddy gateway rejection (11128) is the only failover
 	// outcome that carries a client-meaningful explanation, so it is kept
 	// across later attempts. If every candidate fails, the *last* such
@@ -1973,6 +2095,24 @@ async function handleProxyRequest(
 			continue;
 		}
 
+		const smallWindow = tooSmallWindow(modelOverride);
+		if (smallWindow !== null) {
+			skippedWindows.push(smallWindow);
+			log.info(
+				`Skipping account ${accounts[i].name} for model "${modelOverride}": the request has about ${contextCheck.inputTokens()} tokens and its window is ${smallWindow}`,
+			);
+			// A candidate held by the probe gate is not available to compact for.
+			if (!wouldSuppressProbe(accounts[i])) {
+				const compaction = await requestCompaction(
+					accounts[i].id,
+					modelOverride,
+					`${contextCheck.inputTokens()} tokens > ${smallWindow} maximum`,
+				);
+				if (compaction) return compaction;
+			}
+			continue;
+		}
+
 		// Combo pins change the logical model before provider-native account
 		// mappings. Those mappings retain the authorized logical identity.
 		// Selection already drops pins the key may not use; this is the backstop.
@@ -2027,7 +2167,9 @@ async function handleProxyRequest(
 			.every(
 				(candidate, offset) =>
 					wouldSuppressProbe(candidate) ||
-					visionSkipModel(candidate, slotOverrideFor(i + 1 + offset)) !== null,
+					visionSkipModel(candidate, slotOverrideFor(i + 1 + offset)) !==
+						null ||
+					tooSmallWindow(slotOverrideFor(i + 1 + offset)) !== null,
 			);
 		try {
 			response = await proxyWithAccount(
@@ -2061,6 +2203,16 @@ async function handleProxyRequest(
 		}
 
 		if (requestMeta.visionRejected) visionRejections++;
+		if (requestMeta.contextOverflow) {
+			upstreamOverflow = requestMeta.contextOverflow;
+			overflowedPairs.add(candidatePairKey(accounts[i].id, modelOverride));
+			const compaction = await requestCompaction(
+				accounts[i].id,
+				modelOverride,
+				upstreamOverflow,
+			);
+			if (compaction) return compaction;
+		}
 
 		// Log combo slot failure
 		if (filteredComboInfo) {
@@ -2076,8 +2228,11 @@ async function handleProxyRequest(
 	// there is no other account to prefer: retry the highest-priority
 	// candidate once, bypassing the gate, instead of falling through to a hard
 	// 503 against what may be a perfectly healthy account.
-	if (!anyAccountAttempted && accounts.length > 0) {
-		const i = 0;
+	const ungatedIndex = accounts.findIndex(
+		(_, index) => tooSmallWindow(slotOverrideFor(index)) === null,
+	);
+	if (!anyAccountAttempted && ungatedIndex !== -1) {
+		const i = ungatedIndex;
 		let modelOverride: string | null = null;
 		if (filteredComboInfo?.slots[i]?.accountId === accounts[i].id) {
 			modelOverride = filteredComboInfo.slots[i].modelOverride;
@@ -2168,6 +2323,8 @@ async function handleProxyRequest(
 			// capability cache already knows them blind, so a pool that might have
 			// served the image keeps the retryable config-level answer.
 			if (everyEligibleRouteIsBlind()) return await visionRefusal();
+			const overflow = await contextOverflowVerdict();
+			if (overflow) return overflow;
 			return await returnComboSessionFallbackDisabled(
 				filteredComboInfo.comboName,
 				accounts.length,
@@ -2357,6 +2514,8 @@ async function handleProxyRequest(
 				}
 			}
 		} else {
+			const overflow = await contextOverflowVerdict();
+			if (overflow) return overflow;
 			// Same no-accounts resolver order as the initial selection (Step 7):
 			// capacity-exhaustion first (structured, actionable response instead
 			// of falling through to a generic failure), then usage-throttling.
@@ -2397,6 +2556,8 @@ async function handleProxyRequest(
 	// asked holding the verdict open, so this cannot pre-empt a reauth message
 	// that would actually have been the actionable one.
 	if (everyEligibleRouteIsBlind()) return await visionRefusal();
+	const overflow = await contextOverflowVerdict();
+	if (overflow) return overflow;
 
 	if (needsReauth.length > 0) {
 		// Quote account names to prevent command injection (defense-in-depth)

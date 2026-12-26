@@ -47,6 +47,11 @@ export interface RequestMeta {
 	 * (account, model) pair the verdict is asking about.
 	 */
 	visionRejected?: boolean;
+	/**
+	 * The upstream's message when this attempt failed because the request is
+	 * larger than a substitute model's context window. Reset before each attempt.
+	 */
+	contextOverflow?: string;
 	/** Per-client session id (from request body metadata.user_id) for session-affinity routing. */
 	clientSessionId?: string | null;
 	/** Model the client originally requested, before any agent-preference rewrite. */
