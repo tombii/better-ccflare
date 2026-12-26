@@ -74,6 +74,7 @@ import {
 	ApiKeyRoutedSpendRefusal,
 	getApiKeyRoutedSpendCheck,
 } from "./api-key-spend-routing";
+import { isSameModel, readContextOverflowMessage } from "./context-window";
 import { markFamilyExhausted } from "./model-capacity";
 import {
 	DEFAULT_MODEL_COOLDOWN_TTL_MS,
@@ -3367,6 +3368,24 @@ async function proxyWithAccountAttempt(
 		// model_mappings arrays and legacy model_fallbacks. We already tried index 0
 		// (the primary), so start at index 1.
 		let zai1305AlreadyChecked = false;
+
+		// A substitute model that is too small is not the client's concern while
+		// another candidate may hold the request. The requested model's own
+		// overflow error is, so that one is forwarded.
+		if (
+			modelOverride &&
+			!isSameModel(modelOverride, requestBodyContext?.getModel() ?? "")
+		) {
+			const overflow = await readContextOverflowMessage(rawResponse);
+			if (overflow !== null) {
+				log.warn(
+					`Account ${account.name} (model=${modelOverride}) cannot hold this request, failing over to next model/account: ${overflow}`,
+				);
+				requestMeta.contextOverflow = overflow;
+				cancelDiscardedResponseBody(rawResponse);
+				return null;
+			}
+		}
 
 		// The request carried images and this model cannot read them. Classified
 		// separately from `isModelUnavailableError`: that predicate answers only

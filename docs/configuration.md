@@ -119,6 +119,9 @@ The configuration file is stored at:
 | `DATA_RETENTION_DAYS` | `data_retention_days` | number | `DATA_RETENTION_DAYS=3` (payloads) |
 | `REQUEST_RETENTION_DAYS` | `request_retention_days` | number | `REQUEST_RETENTION_DAYS=90` (metadata) |
 | `CCFLARE_REASONING_EFFORTS` | `reasoning_efforts` | JSON object | `CCFLARE_REASONING_EFFORTS='{"grok-4.7-build-fast":["low","medium","high","xhigh"]}'` (see [Reasoning Effort](#reasoning-effort)) |
+| `CCFLARE_MODEL_CONTEXT_WINDOWS` | - | JSON object | `CCFLARE_MODEL_CONTEXT_WINDOWS='{"my-model":500000}'` (see [Model Context Windows](#model-context-windows)) |
+| `CCFLARE_COMPACT_BEFORE_LARGER_FALLBACK` | - | `1` to enable | `CCFLARE_COMPACT_BEFORE_LARGER_FALLBACK=1` (see [Model Context Windows](#model-context-windows)) |
+| `CCFLARE_SESSION_ID_HEADERS` | - | Comma-separated names | `CCFLARE_SESSION_ID_HEADERS=x-session-id` (see [Model Context Windows](#model-context-windows)) |
 | `better-ccflare_CONFIG_PATH` | - | string | `better-ccflare_CONFIG_PATH=/etc/better-ccflare.json` |
 
 ### Additional Environment Variables
@@ -384,6 +387,22 @@ An OpenAI-compatible endpoint with a strict request schema can reject the field 
 - Unknown level names are dropped with a warning. An entry with no valid levels is ignored.
 - The map is loaded at startup. It can be replaced at runtime without a restart through `POST /api/config/reasoning-efforts` (see [api-http.md](api-http.md#post-apiconfigreasoning-efforts)); rejected payloads leave the map unchanged. Edits made by hand to the config file, and changes to `CCFLARE_REASONING_EFFORTS`, still need a restart.
 - `CCFLARE_REASONING_EFFORTS` outranks both the config file and `POST /api/config/reasoning-efforts`: while it is set to a non-blank value the endpoint answers `409` rather than writing a file value that would never be read.
+
+## Model Context Windows
+
+`CCFLARE_MODEL_CONTEXT_WINDOWS` declares the context window, in tokens, of each model a combo can use:
+
+```bash
+CCFLARE_MODEL_CONTEXT_WINDOWS='{"first-fallback":500000,"larger-fallback":1000000}'
+```
+
+- A combo slot whose model is too small for the request is skipped, and the next slot is tried. The check uses an estimate (JSON bytes / 4, plus 1,600 tokens per image) that leans low, so only clearly oversized requests are skipped. It never applies to the model the client asked for.
+- A model without an entry has an unknown window and is never skipped.
+- By default an oversized request goes straight to the next slot that can hold it. Set `CCFLARE_COMPACT_BEFORE_LARGER_FALLBACK=1` to keep conversations on the first available fallback instead: when that fallback is too small, the client is asked to compact, so the conversation can stay on that fallback. It gets the standard overflow error described below, at most once every 10 minutes per session. Until then the session's oversized requests, normally the client's own summary request, go to the next slot that can hold them. The client is not asked when a slot ahead of that fallback returns within 10 minutes, or when the request has no session ID.
+- The session ID is read from the request body (`metadata.user_id`, or `prompt_cache_key` for OpenAI Responses). For clients that send it in a header, list the header names in `CCFLARE_SESSION_ID_HEADERS`, separated by commas. There are no default headers.
+- When a slot was too small and every model that could hold the request is unavailable for more than 10 minutes, the client gets the standard overflow error of the API it called: `400 invalid_request_error` with `prompt is too long: N tokens > M maximum` for Anthropic Messages, `400 context_length_exceeded` for OpenAI Chat and Responses. A shorter outage keeps the retryable `503`.
+- When a substitute model's own upstream reports an overflow, the next slot is tried too. If none can hold the request, that error is returned in the same standard form.
+- Keys are matched against the slot's model, ignoring case, any routing suffix and any provider prefix up to the last `/`. Changes need a restart.
 
 ## Web Search
 
