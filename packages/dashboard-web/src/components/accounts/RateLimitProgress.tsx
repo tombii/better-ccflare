@@ -5,7 +5,7 @@ import {
 	PROVIDER_NAMES,
 	type TokenHarborDashboardUsageData,
 } from "@better-ccflare/types";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { formatRelativeReset } from "../../lib/pool-usage";
 import { cn } from "../../lib/utils";
 import {
@@ -266,16 +266,25 @@ export function RateLimitProgress({
 	pauseThresholdWeekly = null,
 }: RateLimitProgressProps) {
 	const [now, setNow] = useState(Date.now());
+	const refreshId = useId();
 
+	// The interval manager keeps one interval per id and replaces an existing one,
+	// so a shared id would leave only the last mounted account ticking.
 	useEffect(() => {
 		const unregisterInterval = registerUIRefresh({
-			id: "rate-limit-progress-update",
+			id: `rate-limit-progress-update-${refreshId}`,
 			callback: () => setNow(Date.now()),
 			seconds: 30,
 			description: "Rate limit progress UI update",
 		});
 		return unregisterInterval;
-	}, []);
+	}, [refreshId]);
+
+	// Fresh usage must be drawn against the current time, not the last tick's.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the props are the trigger
+	useEffect(() => {
+		setNow(Date.now());
+	}, [usageData, usageUtilization, resetIso]);
 
 	// Codex has no usage-polling endpoint, so gaps in its data are routine (the
 	// weekly percentage arrives only piggybacked on real traffic). The weekly bar
