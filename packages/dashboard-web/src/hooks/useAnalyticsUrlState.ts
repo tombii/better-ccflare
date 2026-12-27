@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { FilterState } from "../components/analytics/AnalyticsFilters";
-import type { TimeRange } from "../constants";
 import {
 	type AnalyticsMetric,
 	type AnalyticsUrlState,
@@ -10,6 +9,7 @@ import {
 	hasAnalyticsParams,
 	normalizeState,
 } from "../lib/analytics-url-state";
+import type { RangeSelection } from "../lib/time-range";
 
 const STORAGE_KEY = "better-ccflare:analytics-state";
 
@@ -34,12 +34,12 @@ function writeStoredState(state: AnalyticsUrlState): void {
 }
 
 export interface UseAnalyticsUrlState {
-	timeRange: TimeRange;
+	timeRange: RangeSelection;
 	selectedMetric: AnalyticsMetric;
 	viewMode: "normal" | "cumulative";
 	modelBreakdown: boolean;
 	filters: FilterState;
-	setTimeRange: (range: TimeRange) => void;
+	setTimeRange: (range: RangeSelection) => void;
 	setSelectedMetric: (metric: string) => void;
 	setViewMode: (mode: "normal" | "cumulative") => void;
 	setModelBreakdown: (value: boolean) => void;
@@ -89,15 +89,22 @@ export function useAnalyticsUrlState(): UseAnalyticsUrlState {
 		writeStoredState(state);
 	}, [state]);
 
-	const setField = useCallback(
-		<K extends keyof AnalyticsUrlState>(
-			key: K,
-			value: AnalyticsUrlState[K],
+	const timeRange = useMemo(
+		() => ({ range: state.timeRange, from: state.from, to: state.to }),
+		[state.timeRange, state.from, state.to],
+	);
+
+	// The metric select emits a raw string. normalizeState validates it.
+	const setFields = useCallback(
+		(
+			fields: Partial<Omit<AnalyticsUrlState, "selectedMetric">> & {
+				selectedMetric?: string;
+			},
 		) => {
 			setSearchParams(
 				(prev) =>
 					encodeAnalyticsState(
-						normalizeState({ ...decodeAnalyticsState(prev), [key]: value }),
+						normalizeState({ ...decodeAnalyticsState(prev), ...fields }),
 					),
 				{ replace: true },
 			);
@@ -106,42 +113,29 @@ export function useAnalyticsUrlState(): UseAnalyticsUrlState {
 	);
 
 	const setTimeRange = useCallback(
-		(range: TimeRange) => setField("timeRange", range),
-		[setField],
+		({ range, from, to }: RangeSelection) =>
+			setFields({ timeRange: range, from, to }),
+		[setFields],
 	);
-	// Accepts a raw string (the Radix Select emits `string`); normalizeState
-	// validates it against METRIC_VALUES, so the stored value stays a valid
-	// AnalyticsMetric. Inlined rather than routed through the strictly-typed
-	// setField so the unvalidated input doesn't need an unsafe cast.
 	const setSelectedMetric = useCallback(
-		(metric: string) =>
-			setSearchParams(
-				(prev) =>
-					encodeAnalyticsState(
-						normalizeState({
-							...decodeAnalyticsState(prev),
-							selectedMetric: metric,
-						}),
-					),
-				{ replace: true },
-			),
-		[setSearchParams],
+		(selectedMetric: string) => setFields({ selectedMetric }),
+		[setFields],
 	);
 	const setViewMode = useCallback(
-		(mode: "normal" | "cumulative") => setField("viewMode", mode),
-		[setField],
+		(viewMode: "normal" | "cumulative") => setFields({ viewMode }),
+		[setFields],
 	);
 	const setModelBreakdown = useCallback(
-		(value: boolean) => setField("modelBreakdown", value),
-		[setField],
+		(modelBreakdown: boolean) => setFields({ modelBreakdown }),
+		[setFields],
 	);
 	const setFilters = useCallback(
-		(filters: FilterState) => setField("filters", filters),
-		[setField],
+		(filters: FilterState) => setFields({ filters }),
+		[setFields],
 	);
 
 	return {
-		timeRange: state.timeRange,
+		timeRange,
 		selectedMetric: state.selectedMetric,
 		viewMode: state.viewMode,
 		modelBreakdown: state.modelBreakdown,

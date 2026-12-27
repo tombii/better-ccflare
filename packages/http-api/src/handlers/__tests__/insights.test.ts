@@ -3,7 +3,59 @@ import type {
 	AnomalyInsightsResponse,
 	APIContext,
 } from "@better-ccflare/types";
-import { createAnomalyInsightsHandler, parseDetectorParam } from "../insights";
+import {
+	createAnomalyInsightsHandler,
+	createCacheInsightsHandler,
+	createContextInsightsHandler,
+	parseDetectorParam,
+} from "../insights";
+import { expectInvalidRange, testUsageRanges } from "./usage-ranges";
+
+testUsageRanges("insights", async (context, params, timestamps) => {
+	const db = context.dbOps.getAdapter();
+	for (const [i, timestamp] of timestamps.entries()) {
+		await db.run(
+			`INSERT INTO requests (id, timestamp, method, path, input_tokens)
+			 VALUES (?, ?, 'POST', '/v1/messages', ?)`,
+			[String(i), timestamp, 2 ** i],
+		);
+		await db.run("INSERT INTO request_payloads (id, json) VALUES (?, '{}')", [
+			String(i),
+		]);
+	}
+	async function getInsights(handler: typeof createCacheInsightsHandler) {
+		const response = await handler(context)(params);
+		expect(response.status).toBe(200);
+		const data = await response.json();
+		expect(data.meta.range).toBe(params.get("range"));
+		return data;
+	}
+
+	const cache = await getInsights(createCacheInsightsHandler);
+	expect(cache.totals.requests).toBe(2);
+	expect(cache.byProject).toMatchObject([{ uncachedInputTokens: 6 }]);
+
+	const composition = await getInsights(createContextInsightsHandler);
+	expect(composition.meta.payloadCoverage.requestsInRange).toBe(2);
+	expect(composition.meta.scannedPayloads).toBe(2);
+	expect(composition.growthCurve.sessions).toMatchObject([
+		{ startTimestamp: timestamps[2] },
+		{ startTimestamp: timestamps[1] },
+	]);
+
+	const anomalies = await getInsights(createAnomalyInsightsHandler);
+	expect(anomalies.meta.scannedRequests).toBe(2);
+	expect(anomalies.meta.baselineWindowMinutes).toBe(
+		(timestamps[3] - timestamps[1]) / 60_000,
+	);
+});
+
+test("all insights handlers return the custom range validation error", async () => {
+	const context = contextWithRows([]);
+	await expectInvalidRange(createCacheInsightsHandler(context));
+	await expectInvalidRange(createContextInsightsHandler(context));
+	await expectInvalidRange(createAnomalyInsightsHandler(context));
+});
 
 /**
  * Tests for the anomaly insights handler: query-param parsing/clamping and

@@ -1113,10 +1113,13 @@ curl -X POST http://localhost:8080/api/config/use-extra-usage \
 
 #### GET /api/analytics
 
-Get detailed analytics data.
+Get detailed analytics data. The same time range parameters apply to `GET /api/insights/cache`, `GET /api/insights/context`, `GET /api/insights/anomalies` and `GET /api/usage-history`. Usage history also requires an `account` ID.
 
 **Query Parameters:**
-- `range` - Time range: `1h`, `6h`, `24h`, `7d`, `30d` (default: `24h`)
+- `range` - Choose `1h`, `6h`, `24h`, `7d`, `30d`, `this_month`, `last_month` or `custom`. Missing or unknown values default to `24h`.
+  - `this_month` runs from midnight on the first of the month until now. `last_month` covers the previous full calendar month. Both use `Europe/Dublin`.
+  - `custom` requires ISO 8601 timestamps `from` and `to` between `2000-01-01T00:00:00Z` and `2100-01-01T00:00:00Z`. `from` must precede `to` by at most 400 days. Invalid custom ranges return HTTP 400.
+  - Calendar and custom ranges include the start and exclude the end.
 - `accounts` - Filter by account names (comma-separated list)
 - `models` - Filter by model names (comma-separated list)
 - `apiKeys` - Filter by API key names (comma-separated list)
@@ -1190,6 +1193,9 @@ Get detailed analytics data.
 ```bash
 # Basic analytics for last 7 days
 curl "http://localhost:8080/api/analytics?range=7d"
+
+# Analytics for one UTC day
+curl "http://localhost:8080/api/analytics?range=custom&from=2026-03-01T00:00:00Z&to=2026-03-02T00:00:00Z"
 
 # Analytics filtered by specific accounts
 curl "http://localhost:8080/api/analytics?range=24h&accounts=account1,account2"

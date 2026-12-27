@@ -1,12 +1,13 @@
 import {
 	errorResponse,
+	HttpError,
 	InternalServerError,
 	jsonResponse,
 } from "@better-ccflare/http-common";
 import { Logger } from "@better-ccflare/logger";
 import { NO_ACCOUNT_ID } from "@better-ccflare/types";
 import type { AnalyticsResponse, APIContext } from "../types";
-import { buildRequestFilters, getRangeConfig } from "../utils/query-filters";
+import { buildRequestFilters } from "../utils/query-filters";
 
 const log = new Logger("AnalyticsHandler");
 
@@ -26,20 +27,18 @@ export function effectiveBurnRateDays(
 
 export function createAnalyticsHandler(context: APIContext) {
 	return async (params: URLSearchParams): Promise<Response> => {
-		const db = context.dbOps.getAdapter();
-		const range = params.get("range") ?? "24h";
-		const { startMs, bucket } = getRangeConfig(range);
 		const mode = params.get("mode") ?? "normal";
 		const isCumulative = mode === "cumulative";
 
-		// Build the shared range/filter WHERE clause (timestamp window,
-		// accounts, models, apiKeys, status)
-		const { whereClause, params: queryParams } = buildRequestFilters(
-			params,
-			startMs,
-		);
-
 		try {
+			const {
+				range,
+				bucket,
+				whereClause,
+				params: queryParams,
+			} = buildRequestFilters(params);
+			const db = context.dbOps.getAdapter();
+
 			// Check if we need per-model time series
 			const includeModelBreakdown = params.get("modelBreakdown") === "true";
 
@@ -574,6 +573,7 @@ export function createAnalyticsHandler(context: APIContext) {
 
 			return jsonResponse(response);
 		} catch (error) {
+			if (error instanceof HttpError) return errorResponse(error);
 			log.error("Analytics error:", error);
 			return errorResponse(
 				InternalServerError("Failed to fetch analytics data"),

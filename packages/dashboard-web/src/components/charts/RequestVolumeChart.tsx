@@ -1,6 +1,7 @@
 import { formatNumber } from "@better-ccflare/ui-common";
 import { COLORS } from "../../constants";
 import { formatCompactNumber } from "../../lib/chart-utils";
+import { type ChartRange, getRangeDisplay } from "../../lib/time-range";
 import { BaseAreaChart } from "./BaseAreaChart";
 
 interface RequestVolumeChartProps {
@@ -12,7 +13,7 @@ interface RequestVolumeChartProps {
 	loading?: boolean;
 	height?: number;
 	viewMode?: "normal" | "cumulative";
-	timeRange?: string;
+	timeRange?: ChartRange;
 }
 
 export function RequestVolumeChart({
@@ -22,7 +23,7 @@ export function RequestVolumeChart({
 	viewMode = "normal",
 	timeRange = "24h",
 }: RequestVolumeChartProps) {
-	const isLongRange = timeRange === "7d" || timeRange === "30d";
+	const { isLongRange } = getRangeDisplay(timeRange);
 
 	const gradient =
 		viewMode === "cumulative" ? (

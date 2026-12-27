@@ -53,6 +53,7 @@ function insertAccount(db: Database, row: { id: string; name: string }) {
 }
 
 describe("buildRequestFilters — no-account drill-down binding", () => {
+	const NOW = 24 * 60 * 60 * 1000;
 	let db: Database;
 
 	beforeEach(() => {
@@ -69,7 +70,7 @@ describe("buildRequestFilters — no-account drill-down binding", () => {
 
 		const { whereClause, params } = buildRequestFilters(
 			new URLSearchParams(`accounts=${NO_ACCOUNT_ID}`),
-			0,
+			NOW,
 		);
 
 		const rows = db
@@ -95,7 +96,7 @@ describe("buildRequestFilters — no-account drill-down binding", () => {
 
 		const { whereClause, params } = buildRequestFilters(
 			new URLSearchParams(`accounts=${NO_ACCOUNT_ID}`),
-			0,
+			NOW,
 		);
 
 		const rows = db
@@ -118,7 +119,7 @@ describe("buildRequestFilters — no-account drill-down binding", () => {
 
 		const { whereClause, params } = buildRequestFilters(
 			new URLSearchParams(`accounts=${NO_ACCOUNT_ID}`),
-			0,
+			NOW,
 		);
 
 		const rows = db
@@ -146,7 +147,7 @@ describe("buildRequestFilters — no-account drill-down binding", () => {
 
 		const { whereClause, params } = buildRequestFilters(
 			new URLSearchParams("accounts=acct-real"),
-			0,
+			NOW,
 		);
 
 		const rows = db
@@ -174,7 +175,7 @@ describe("buildRequestFilters — no-account drill-down binding", () => {
 
 		const { whereClause, params } = buildRequestFilters(
 			new URLSearchParams(`accounts=acct-real,${NO_ACCOUNT_ID}`),
-			0,
+			NOW,
 		);
 
 		const rows = db

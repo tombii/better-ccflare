@@ -1,11 +1,11 @@
 import { AlertTriangle } from "lucide-react";
 import React, { useState } from "react";
-import type { TimeRange } from "../constants";
 import {
 	useAnomalyInsights,
 	useCacheInsights,
 	useContextInsights,
 } from "../hooks/queries";
+import type { RangeSelection } from "../lib/time-range";
 import { CostTrackingNotice } from "./CostTrackingNotice";
 import { AlertsView } from "./insights/AlertsView";
 import { AnomaliesView } from "./insights/AnomaliesView";
@@ -15,7 +15,7 @@ import { TimeRangeSelector } from "./overview/TimeRangeSelector";
 import { Card, CardContent } from "./ui/card";
 
 export const InsightsTab = React.memo(() => {
-	const [timeRange, setTimeRange] = useState<TimeRange>("24h");
+	const [timeRange, setTimeRange] = useState<RangeSelection>({ range: "24h" });
 
 	// Fetch cache insights with automatic refetch on range changes
 	const { data, isLoading: loading, isError } = useCacheInsights(timeRange);
@@ -35,10 +35,7 @@ export const InsightsTab = React.memo(() => {
 			<CostTrackingNotice />
 			{/* Controls */}
 			<div className="flex flex-col sm:flex-row gap-4 justify-between">
-				<TimeRangeSelector
-					value={timeRange}
-					onChange={(value) => setTimeRange(value as TimeRange)}
-				/>
+				<TimeRangeSelector value={timeRange} onChange={setTimeRange} />
 			</div>
 
 			{isError ? (
@@ -54,7 +51,7 @@ export const InsightsTab = React.memo(() => {
 				<CacheEfficiencyView
 					data={data}
 					loading={loading}
-					timeRange={timeRange}
+					timeRange={timeRange.range}
 				/>
 			)}
 
@@ -71,7 +68,7 @@ export const InsightsTab = React.memo(() => {
 				<ContextCompositionView
 					data={contextData}
 					loading={contextLoading}
-					timeRange={timeRange}
+					timeRange={timeRange.range}
 				/>
 			)}
 
@@ -88,7 +85,7 @@ export const InsightsTab = React.memo(() => {
 				<AnomaliesView
 					data={anomalyData}
 					loading={anomalyLoading}
-					timeRange={timeRange}
+					timeRange={timeRange.range}
 				/>
 			)}
 

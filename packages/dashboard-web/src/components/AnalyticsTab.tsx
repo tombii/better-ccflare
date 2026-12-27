@@ -2,6 +2,7 @@ import { format } from "date-fns";
 import React, { useCallback, useMemo, useState } from "react";
 import { useAnalytics } from "../hooks/queries";
 import { useAnalyticsUrlState } from "../hooks/useAnalyticsUrlState";
+import { getRangeDisplay } from "../lib/time-range";
 import {
 	AnalyticsControls,
 	CumulativeGrowthChart,
@@ -126,13 +127,10 @@ export const AnalyticsTab = React.memo(() => {
 		if (!analytics?.timeSeries) return [];
 
 		const timeSeries = filterData(analytics.timeSeries);
-		const formatter =
-			timeRange === "30d"
-				? (date: Date) => format(date, "MMM d")
-				: (date: Date) => format(date, "HH:mm");
+		const { dateFormat } = getRangeDisplay(timeRange);
 
 		return timeSeries.map((point) => ({
-			time: formatter(new Date(point.ts)),
+			time: format(point.ts, dateFormat),
 			requests: point.requests,
 			tokens: point.tokens,
 			cost: parseFloat(point.costUsd.toFixed(2)),
@@ -270,7 +268,7 @@ export const AnalyticsTab = React.memo(() => {
 						/>
 						<TokenUsageBreakdown
 							tokenBreakdown={tokenBreakdown}
-							timeRange={timeRange}
+							timeRange={timeRange.range}
 						/>
 					</div>
 
@@ -279,7 +277,7 @@ export const AnalyticsTab = React.memo(() => {
 						modelPerformance={analytics?.modelPerformance || []}
 						costByModel={costByModel}
 						loading={loading}
-						timeRange={timeRange}
+						timeRange={timeRange.range}
 					/>
 
 					{/* Token Speed Analytics */}

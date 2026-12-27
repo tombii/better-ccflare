@@ -1,6 +1,7 @@
 import { useState } from "react";
-import type { TimeRange } from "../../constants";
 import { useAccounts, useUsageHistory } from "../../hooks/queries";
+import type { RangeSelection } from "../../lib/time-range";
+import { TimeRangeSelector } from "../overview/TimeRangeSelector";
 import { Card } from "../ui/card";
 import {
 	Select,
@@ -11,6 +12,7 @@ import {
 } from "../ui/select";
 import { formatPredictionAnnotation } from "./chart-data";
 import {
+	isPastRange,
 	pickDefaultAccount,
 	rangeToMs,
 	sortAccountsActiveFirst,
@@ -18,13 +20,10 @@ import {
 } from "./tab-helpers";
 import { UsageHistoryChart } from "./UsageHistoryChart";
 
-// Match the ranges the endpoint accepts (getRangeConfig: 1h/6h/24h/7d/30d).
-const RANGES: TimeRange[] = ["1h", "6h", "24h", "7d", "30d"];
-
 export function UsageHistoryTab() {
 	const { data: accounts } = useAccounts();
 	const [accountId, setAccountId] = useState<string>("");
-	const [range, setRange] = useState<string>("24h");
+	const [range, setRange] = useState<RangeSelection>({ range: "24h" });
 
 	const selected = accountId || pickDefaultAccount(accounts) || "";
 	const selectedAccount = accounts?.find((a) => a.id === selected);
@@ -33,11 +32,13 @@ export function UsageHistoryTab() {
 	// Bucket "now" to 1-minute granularity (matching the chart's nowBucket) so the
 	// per-window annotations use a single, stable reference rather than a fresh
 	// Date.now() per window per render — avoids sub-minute ETA display drift.
-	const nowBucket = Math.floor(Date.now() / 60_000) * 60_000;
+	const now = Date.now();
+	const nowBucket = Math.floor(now / 60_000) * 60_000;
+	const past = isPastRange(range, now);
 
 	return (
 		<div className="space-y-4">
-			<div className="flex gap-3">
+			<div className="flex flex-wrap items-end gap-3">
 				<Select value={selected} onValueChange={setAccountId}>
 					<SelectTrigger className="w-64">
 						<SelectValue placeholder="Select account" />
@@ -51,30 +52,20 @@ export function UsageHistoryTab() {
 						))}
 					</SelectContent>
 				</Select>
-				<Select value={range} onValueChange={setRange}>
-					<SelectTrigger className="w-28">
-						<SelectValue />
-					</SelectTrigger>
-					<SelectContent>
-						{RANGES.map((r) => (
-							<SelectItem key={r} value={r}>
-								{r}
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
+				<TimeRangeSelector value={range} onChange={setRange} />
 			</div>
 
 			<Card className="p-4">
 				<UsageHistoryChart
 					windows={windows}
-					rangeMs={rangeToMs(range)}
+					rangeMs={rangeToMs(range, nowBucket)}
+					showForecast={!past}
 					loading={isLoading}
-					emptyState={usageEmptyStateMessage(selectedAccount)}
+					emptyState={usageEmptyStateMessage(selectedAccount, past)}
 				/>
 			</Card>
 
-			{windows.length > 0 && (
+			{!past && windows.length > 0 && (
 				<Card className="p-4 space-y-1 text-sm">
 					{windows.map((w) => (
 						<div key={w.window}>{formatPredictionAnnotation(w, nowBucket)}</div>

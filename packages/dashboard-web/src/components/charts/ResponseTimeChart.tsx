@@ -1,4 +1,5 @@
 import { COLORS } from "../../constants";
+import { type ChartRange, getRangeDisplay } from "../../lib/time-range";
 import { BaseAreaChart } from "./BaseAreaChart";
 
 interface ResponseTimeChartProps {
@@ -10,7 +11,7 @@ interface ResponseTimeChartProps {
 	loading?: boolean;
 	height?: number;
 	viewMode?: "normal" | "cumulative";
-	timeRange?: string;
+	timeRange?: ChartRange;
 }
 
 export function ResponseTimeChart({
@@ -20,7 +21,7 @@ export function ResponseTimeChart({
 	viewMode = "normal",
 	timeRange = "24h",
 }: ResponseTimeChartProps) {
-	const isLongRange = timeRange === "7d" || timeRange === "30d";
+	const { isLongRange } = getRangeDisplay(timeRange);
 
 	return (
 		<BaseAreaChart

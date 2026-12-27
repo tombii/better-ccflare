@@ -697,7 +697,7 @@ graph LR
 
 **Analytics Endpoint Enhancements:**
 - **GET /api/analytics**: Advanced analytics with filtering support
-  - Filter by time range (1h, 6h, 24h, 7d, 30d)
+  - Filter by time range (1h, 6h, 24h, 7d, 30d, this_month, last_month, custom)
   - Filter by accounts (comma-separated list)
   - Filter by models (comma-separated list)
   - Filter by status (all, success, error)
@@ -827,7 +827,7 @@ export const COLORS = {
 }
 
 // Time ranges for analytics
-export type TimeRange = "1h" | "6h" | "24h" | "7d" | "30d"
+export type TimeRange = "1h" | "6h" | "24h" | "7d" | "30d" | "this_month" | "last_month" | "custom"
 
 // Chart configurations
 export const CHART_HEIGHTS = {

@@ -21,15 +21,18 @@ export const CHART_COLORS = [
 ] as const;
 
 // Time range options for analytics
-export type TimeRange = "1h" | "6h" | "24h" | "7d" | "30d";
-
-export const TIME_RANGES: Record<TimeRange, string> = {
+export const TIME_RANGES = {
 	"1h": "Last Hour",
 	"6h": "Last 6 Hours",
 	"24h": "Last 24 Hours",
 	"7d": "Last 7 Days",
 	"30d": "Last 30 Days",
+	this_month: "This month",
+	last_month: "Last month",
+	custom: "Custom",
 } as const;
+
+export type TimeRange = keyof typeof TIME_RANGES;
 
 // Chart dimensions
 export const CHART_HEIGHTS = {

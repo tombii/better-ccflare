@@ -65,6 +65,19 @@ function series(): UsageHistoryWindowSeries[] {
 }
 
 describe("buildUsageChartData", () => {
+	it("keeps historical windows bounded by actual samples, without resets or forecasts", () => {
+		const { rows, predictionKeys, markers } = buildUsageChartData(
+			series(),
+			NOW,
+			24 * H,
+			false,
+		);
+		expect(markers).toEqual([]);
+		expect(predictionKeys).toEqual([]);
+		expect(rows.map((row) => row.t)).toEqual([1000, 2000]);
+		expect(rows[1].five_hour).toBe(20);
+	});
+
 	it("merges actual + prediction segments into one dataset", () => {
 		const { rows, windowKeys, predictionKeys } = buildUsageChartData(
 			series(),

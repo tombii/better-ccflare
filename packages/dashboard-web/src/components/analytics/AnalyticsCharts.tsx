@@ -4,6 +4,7 @@ import {
 	formatNumber,
 	formatTokens,
 } from "@better-ccflare/ui-common";
+import { format } from "date-fns";
 import { useState } from "react";
 import {
 	Area,
@@ -26,6 +27,11 @@ import {
 	formatCompactCurrency,
 	formatCompactNumber,
 } from "../../lib/chart-utils";
+import {
+	type ChartRange,
+	getRangeDisplay,
+	rangePhrase,
+} from "../../lib/time-range";
 import { CostTrackingNotice } from "../CostTrackingNotice";
 import {
 	BaseAreaChart,
@@ -75,7 +81,7 @@ interface MainMetricsChartProps {
 	rawTimeSeries?: TimePoint[];
 	loading: boolean;
 	viewMode: "normal" | "cumulative";
-	timeRange: TimeRange;
+	timeRange: ChartRange;
 	selectedMetric: string;
 	setSelectedMetric: (metric: string) => void;
 	modelBreakdown?: boolean;
@@ -93,6 +99,7 @@ export function MainMetricsChart({
 	modelBreakdown = false,
 	onModelBreakdownChange,
 }: MainMetricsChartProps) {
+	const { dateFormat, isLongRange } = getRangeDisplay(timeRange);
 	const { enabled } = useCostTracking();
 	const costTrackingEnabled = enabled === true;
 	// Process data for multi-model chart if model breakdown is enabled (not in cumulative mode)
@@ -105,39 +112,20 @@ export function MainMetricsChart({
 						{ time: string; [model: string]: string | number }
 					> = {};
 					const models = new Set<string>();
-
-					// First pass: collect all time points and models
-					const timePoints = new Set<string>();
-					const timeToTimestamp = new Map<string, number>();
-
-					rawTimeSeries.forEach((point) => {
+					const timePoints = new Set<number>();
+					for (const point of rawTimeSeries) {
 						if (point.model) {
 							models.add(point.model);
-							const time =
-								timeRange === "30d"
-									? new Date(point.ts).toLocaleDateString()
-									: new Date(point.ts).toLocaleTimeString([], {
-											hour: "2-digit",
-											minute: "2-digit",
-										});
-							timePoints.add(time);
-							timeToTimestamp.set(time, point.ts);
+							timePoints.add(point.ts);
 						}
-					});
+					}
 
-					// Sort time points chronologically using the original timestamps
-					const sortedTimes = Array.from(timePoints).sort((a, b) => {
-						const tsA = timeToTimestamp.get(a) || 0;
-						const tsB = timeToTimestamp.get(b) || 0;
-						return tsA - tsB;
-					});
-
-					// Initialize data structure
+					const sortedTimes = Array.from(timePoints).sort((a, b) => a - b);
 					const modelArrays = Array.from(models).sort();
 
 					// Process time points in order
 					sortedTimes.forEach((time) => {
-						grouped[time] = { time };
+						grouped[time] = { time: format(time, dateFormat) };
 
 						// Initialize all models for this time point
 						modelArrays.forEach((model) => {
@@ -149,14 +137,6 @@ export function MainMetricsChart({
 					// Fill in actual values
 					rawTimeSeries.forEach((point) => {
 						if (point.model) {
-							const time =
-								timeRange === "30d"
-									? new Date(point.ts).toLocaleDateString()
-									: new Date(point.ts).toLocaleTimeString([], {
-											hour: "2-digit",
-											minute: "2-digit",
-										});
-
 							// Map the metric value
 							let value = 0;
 							switch (selectedMetric) {
@@ -177,7 +157,7 @@ export function MainMetricsChart({
 									break;
 							}
 
-							grouped[time][point.model] = value;
+							grouped[point.ts][point.model] = value;
 						}
 					});
 
@@ -273,7 +253,6 @@ export function MainMetricsChart({
 						case "tokens":
 							return <TokenUsageChart {...commonProps} />;
 						case "cost": {
-							const isLongRange = timeRange === "7d" || timeRange === "30d";
 							const strokeW = viewMode === "cumulative" ? 3 : 2;
 							const costFormatter = (value: number, name: string) => [
 								formatCost(Number(value)),
@@ -395,15 +374,9 @@ export function MainMetricsChart({
 										viewMode === "cumulative" ? COLORS.purple : COLORS.primary
 									}
 									strokeWidth={viewMode === "cumulative" ? 3 : 2}
-									xAxisAngle={
-										timeRange === "7d" || timeRange === "30d" ? -45 : 0
-									}
-									xAxisTextAnchor={
-										timeRange === "7d" || timeRange === "30d" ? "end" : "middle"
-									}
-									xAxisHeight={
-										timeRange === "7d" || timeRange === "30d" ? 60 : 30
-									}
+									xAxisAngle={isLongRange ? -45 : 0}
+									xAxisTextAnchor={isLongRange ? "end" : "middle"}
+									xAxisHeight={isLongRange ? 60 : 30}
 									tooltipLabelFormatter={(label) =>
 										viewMode === "cumulative" ? `Cumulative at ${label}` : label
 									}
@@ -422,7 +395,7 @@ interface PerformanceIndicatorsChartProps {
 	modelBreakdown?: boolean;
 	rawTimeSeries?: TimePoint[];
 	selectedMetric?: "errorRate" | "cacheHitRate";
-	timeRange?: TimeRange;
+	timeRange?: ChartRange;
 }
 
 export function PerformanceIndicatorsChart({
@@ -433,6 +406,7 @@ export function PerformanceIndicatorsChart({
 	selectedMetric = "cacheHitRate",
 	timeRange = "24h",
 }: PerformanceIndicatorsChartProps) {
+	const { dateFormat } = getRangeDisplay(timeRange);
 	const [currentMetric, setCurrentMetric] = useState(selectedMetric);
 
 	// Process data for multi-model chart if model breakdown is enabled
@@ -445,36 +419,20 @@ export function PerformanceIndicatorsChart({
 						{ time: string; [model: string]: string | number }
 					> = {};
 					const models = new Set<string>();
-					const timeToTimestamp = new Map<string, number>();
-
-					rawTimeSeries.forEach((point) => {
+					const timePoints = new Set<number>();
+					for (const point of rawTimeSeries) {
 						if (point.model) {
 							models.add(point.model);
-							const time =
-								timeRange === "30d"
-									? new Date(point.ts).toLocaleDateString()
-									: new Date(point.ts).toLocaleTimeString([], {
-											hour: "2-digit",
-											minute: "2-digit",
-										});
-							timeToTimestamp.set(time, point.ts);
+							timePoints.add(point.ts);
 						}
-					});
+					}
 
-					// Sort time points chronologically
-					const sortedTimes = Array.from(new Set(timeToTimestamp.keys())).sort(
-						(a, b) => {
-							const tsA = timeToTimestamp.get(a) || 0;
-							const tsB = timeToTimestamp.get(b) || 0;
-							return tsA - tsB;
-						},
-					);
-
+					const sortedTimes = Array.from(timePoints).sort((a, b) => a - b);
 					const modelArrays = Array.from(models).sort();
 
 					// Initialize all time points with all models
 					sortedTimes.forEach((time) => {
-						grouped[time] = { time };
+						grouped[time] = { time: format(time, dateFormat) };
 						modelArrays.forEach((model) => {
 							grouped[time][model] = 0;
 						});
@@ -483,21 +441,13 @@ export function PerformanceIndicatorsChart({
 					// Fill in actual values
 					rawTimeSeries.forEach((point) => {
 						if (point.model) {
-							const time =
-								timeRange === "30d"
-									? new Date(point.ts).toLocaleDateString()
-									: new Date(point.ts).toLocaleTimeString([], {
-											hour: "2-digit",
-											minute: "2-digit",
-										});
-
 							// Map the metric value
 							const value =
 								currentMetric === "errorRate"
 									? point.errorRate
 									: point.cacheHitRate;
 
-							grouped[time][point.model] = value;
+							grouped[point.ts][point.model] = value;
 						}
 					});
 
@@ -598,7 +548,7 @@ export function TokenUsageBreakdown({
 			<CardHeader>
 				<CardTitle>Token Usage Breakdown</CardTitle>
 				<CardDescription>
-					Distribution of token types in the last {timeRange}
+					Distribution of token types {rangePhrase(timeRange)}
 				</CardDescription>
 			</CardHeader>
 			<CardContent>
@@ -694,7 +644,7 @@ export function ModelComparisonCharts({
 					<CardHeader>
 						<CardTitle>Cost Analysis by Model</CardTitle>
 						<CardDescription>
-							Top models by cost in the last {timeRange}
+							Top models by cost {rangePhrase(timeRange)}
 						</CardDescription>
 					</CardHeader>
 					<CardContent>

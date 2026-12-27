@@ -60,7 +60,7 @@ export function apiKeyUsageRange(params: URLSearchParams, nowMs = Date.now()) {
 		"7d": 7 * DAY,
 		"30d": 30 * DAY,
 	};
-	const range = requested in durations ? requested : "24h";
+	const range = Object.hasOwn(durations, requested) ? requested : "24h";
 	return {
 		range,
 		startMs: nowMs - durations[range],

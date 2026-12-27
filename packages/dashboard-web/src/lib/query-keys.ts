@@ -1,3 +1,13 @@
+import type { RangeSelection } from "./time-range";
+
+type QueryRange = RangeSelection | RangeSelection["range"];
+
+function timeRangeKey(selection?: QueryRange) {
+	if (typeof selection !== "object") return { timeRange: selection };
+	const { range, ...bounds } = selection;
+	return { timeRange: range, ...bounds };
+}
+
 export const queryKeys = {
 	all: ["better-ccflare"] as const,
 	accounts: () => [...queryKeys.all, "accounts"] as const,
@@ -7,7 +17,7 @@ export const queryKeys = {
 			? ([...queryKeys.all, "stats", { errorsSinceHours }] as const)
 			: ([...queryKeys.all, "stats"] as const),
 	analytics: (
-		timeRange?: string,
+		timeRange?: QueryRange,
 		filters?: unknown,
 		viewMode?: string,
 		modelBreakdown?: boolean,
@@ -15,14 +25,19 @@ export const queryKeys = {
 		[
 			...queryKeys.all,
 			"analytics",
-			{ timeRange, filters, viewMode, modelBreakdown },
+			{ ...timeRangeKey(timeRange), filters, viewMode, modelBreakdown },
 		] as const,
-	insightsCache: (timeRange?: string, threshold?: number) =>
-		[...queryKeys.all, "insights", "cache", { timeRange, threshold }] as const,
-	insightsContext: (timeRange?: string) =>
-		[...queryKeys.all, "insights", "context", { timeRange }] as const,
-	insightsAnomalies: (timeRange?: string) =>
-		[...queryKeys.all, "insights", "anomalies", { timeRange }] as const,
+	insightsCache: (timeRange?: QueryRange, threshold?: number) =>
+		[
+			...queryKeys.all,
+			"insights",
+			"cache",
+			{ ...timeRangeKey(timeRange), threshold },
+		] as const,
+	insightsContext: (range?: QueryRange) =>
+		[...queryKeys.all, "insights", "context", timeRangeKey(range)] as const,
+	insightsAnomalies: (range?: QueryRange) =>
+		[...queryKeys.all, "insights", "anomalies", timeRangeKey(range)] as const,
 	insightsAlerts: () => [...queryKeys.all, "insights", "alerts"] as const,
 	requests: (limit?: number, from?: number, to?: number) =>
 		[...queryKeys.all, "requests", { limit, from, to }] as const,
@@ -37,8 +52,8 @@ export const queryKeys = {
 	storage: () => [...queryKeys.all, "storage"] as const,
 	routingObservations: () =>
 		[...queryKeys.all, "routing", "observations"] as const,
-	usageHistory: (account?: string, range?: string) =>
-		[...queryKeys.all, "usage-history", { account, range }] as const,
+	usageHistory: (account?: string, selection?: RangeSelection) =>
+		[...queryKeys.all, "usage-history", { account, ...selection }] as const,
 	// Deliberately NOT under apiKeys(): invalidating the key LIST after an
 	// edit must not also throw away every window of usage already fetched.
 	apiKeyUsage: (keyId?: string, range?: string, from?: string, to?: string) =>

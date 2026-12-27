@@ -97,6 +97,61 @@ describe("decodeAnalyticsState", () => {
 	});
 });
 
+describe("analytics date ranges", () => {
+	const from = "2026-03-01T00:00:00.000Z";
+	const to = "2026-04-01T00:00:00+01:00";
+
+	it("round-trips custom bounds through the URL and saved state", () => {
+		const state: AnalyticsUrlState = {
+			...DEFAULT_ANALYTICS_STATE,
+			timeRange: "custom",
+			from,
+			to,
+		};
+		const params = encodeAnalyticsState(state);
+		expect(
+			decodeAnalyticsState(new URLSearchParams(params.toString())),
+		).toEqual(state);
+		expect(normalizeState(JSON.parse(JSON.stringify(state)))).toEqual(state);
+	});
+
+	it("discards stale bounds for presets and calendar months", () => {
+		for (const timeRange of ["7d", "this_month", "last_month"] as const) {
+			const state = { ...DEFAULT_ANALYTICS_STATE, timeRange };
+			const params = new URLSearchParams({ range: timeRange, from, to });
+			expect(decodeAnalyticsState(params)).toEqual(state);
+			expect(encodeAnalyticsState({ ...state, from, to }).toString()).toBe(
+				`range=${timeRange}`,
+			);
+		}
+	});
+
+	it("falls back to the default range without resetting other controls", () => {
+		for (const bounds of [
+			{ from },
+			{ to },
+			{ from: "03/01/2026", to },
+			{ from: "2026-02-31T12:00:00Z", to },
+			{ from: "2026-03-01T12:00", to },
+			{ from: to, to: from },
+			{ from: "2024-01-01T00:00:00Z", to },
+		]) {
+			const params = new URLSearchParams({
+				range: "custom",
+				metric: "cost",
+				...bounds,
+			});
+			expect(decodeAnalyticsState(params)).toEqual({
+				...DEFAULT_ANALYTICS_STATE,
+				selectedMetric: "cost",
+			});
+		}
+		expect(normalizeState({ timeRange: "custom", from: 123, to })).toEqual(
+			DEFAULT_ANALYTICS_STATE,
+		);
+	});
+});
+
 describe("normalizeState", () => {
 	it("coerces garbage input to the default state", () => {
 		expect(normalizeState(null)).toEqual(DEFAULT_ANALYTICS_STATE);
@@ -140,5 +195,7 @@ describe("hasAnalyticsParams", () => {
 			true,
 		);
 		expect(hasAnalyticsParams(new URLSearchParams("accounts=a"))).toBe(true);
+		expect(hasAnalyticsParams(new URLSearchParams("from=a"))).toBe(true);
+		expect(hasAnalyticsParams(new URLSearchParams("to=b"))).toBe(true);
 	});
 });
