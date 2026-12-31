@@ -72,6 +72,7 @@ function UsageHistoryTooltip({
 interface Props {
 	windows: UsageHistoryWindowSeries[];
 	rangeMs: number;
+	showForecast: boolean;
 	loading?: boolean;
 	height?: number;
 	emptyState?: string;
@@ -80,6 +81,7 @@ interface Props {
 export function UsageHistoryChart({
 	windows,
 	rangeMs,
+	showForecast,
 	loading,
 	height = 400,
 	emptyState = "Collecting usage data…",
@@ -97,6 +99,7 @@ export function UsageHistoryChart({
 				windows,
 				nowBucket,
 				rangeMs,
+				showForecast,
 			);
 
 			// The most recent ACTUAL sample time — forecast entries at or before it
@@ -156,7 +159,7 @@ export function UsageHistoryChart({
 			// buildUsageChartData. Never let the cap fall below xMin (guards the empty /
 			// single-point case where xMin would otherwise exceed the capped xMax).
 			const cap = nowBucket + rangeMs;
-			if (xMax > cap) xMax = cap;
+			if (showForecast && xMax > cap) xMax = cap;
 			if (xMax < xMin) xMax = xMin;
 			const hasX = Number.isFinite(xMin) && Number.isFinite(xMax);
 			const xDomain: [number, number] = hasX ? [xMin, xMax] : [0, 1];
@@ -171,7 +174,7 @@ export function UsageHistoryChart({
 			}
 
 			return { rows, lines, referenceLines, xDomain, yMax, latestActualT };
-		}, [windows, rangeMs, nowBucket]);
+		}, [windows, rangeMs, nowBucket, showForecast]);
 
 	return (
 		<BaseLineChart

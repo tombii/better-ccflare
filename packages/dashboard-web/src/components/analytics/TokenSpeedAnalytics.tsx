@@ -1,6 +1,6 @@
 import { formatTokensPerSecond } from "@better-ccflare/ui-common";
 import { Activity, Zap } from "lucide-react";
-import type { TimeRange } from "../../constants";
+import { type ChartRange, rangePhrase } from "../../lib/time-range";
 import { ModelTokenSpeedChart } from "../charts/ModelTokenSpeedChart";
 import { TokenSpeedChart } from "../charts/TokenSpeedChart";
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
@@ -18,7 +18,7 @@ interface TokenSpeedAnalyticsProps {
 		maxTokensPerSecond: number | null;
 	}>;
 	loading?: boolean;
-	timeRange: TimeRange;
+	timeRange: ChartRange;
 }
 
 export function TokenSpeedAnalytics({
@@ -83,7 +83,7 @@ export function TokenSpeedAnalytics({
 							{formatTokensPerSecond(maxSpeed)}
 						</div>
 						<p className="text-xs text-muted-foreground">
-							Maximum observed in {timeRange}
+							Maximum observed {rangePhrase(timeRange)}
 						</p>
 					</CardContent>
 				</Card>

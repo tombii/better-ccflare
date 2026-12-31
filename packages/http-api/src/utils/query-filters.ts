@@ -1,12 +1,12 @@
 import { NO_ACCOUNT_ID } from "@better-ccflare/types";
+import { apiKeyUsageRange } from "../services/api-key-usage-range";
 
-/**
- * Shared range + filter parsing for request-analytics style endpoints
- * (/api/analytics, /api/insights/cache).
- *
- * Extracted verbatim from the analytics handler so both endpoints interpret
- * `range`, `accounts`, `models`, `apiKeys` and `status` identically.
- */
+const BUCKET_NAMES: Record<number, string> = {
+	60000: "1m",
+	300000: "5m",
+	3600000: "1h",
+	86400000: "1d",
+};
 
 export interface BucketConfig {
 	bucketMs: number;
@@ -15,62 +15,24 @@ export interface BucketConfig {
 
 export interface RangeConfig {
 	startMs: number;
+	endMs: number;
 	bucket: BucketConfig;
 	/** The effective range actually used (unknown inputs normalize to "24h"). */
 	range: string;
 }
 
-/**
- * Map a range string (1h/6h/24h/7d/30d) to a window start (ms since epoch)
- * and a time-series bucket size. Unknown ranges fall back to 24h, and the
- * returned `range` reflects that effective value.
- */
-export function getRangeConfig(range: string): RangeConfig {
-	const now = Date.now();
-	const hour = 60 * 60 * 1000;
-	const day = 24 * hour;
-
-	switch (range) {
-		case "1h":
-			return {
-				startMs: now - hour,
-				bucket: { bucketMs: 60 * 1000, displayName: "1m" },
-				range,
-			};
-		case "6h":
-			return {
-				startMs: now - 6 * hour,
-				bucket: { bucketMs: 5 * 60 * 1000, displayName: "5m" },
-				range,
-			};
-		case "24h":
-			return {
-				startMs: now - day,
-				bucket: { bucketMs: hour, displayName: "1h" },
-				range,
-			};
-		case "7d":
-			return {
-				startMs: now - 7 * day,
-				bucket: { bucketMs: hour, displayName: "1h" },
-				range,
-			};
-		case "30d":
-			return {
-				startMs: now - 30 * day,
-				bucket: { bucketMs: day, displayName: "1d" },
-				range,
-			};
-		default:
-			return {
-				startMs: now - day,
-				bucket: { bucketMs: hour, displayName: "1h" },
-				range: "24h",
-			};
-	}
+export function getRangeConfig(
+	searchParams: URLSearchParams,
+	nowMs?: number,
+): RangeConfig {
+	const { bucketMs, ...bounds } = apiKeyUsageRange(searchParams, nowMs);
+	return {
+		...bounds,
+		bucket: { bucketMs, displayName: BUCKET_NAMES[bucketMs] },
+	};
 }
 
-export interface RequestFilterResult {
+export interface RequestFilterResult extends RangeConfig {
 	/** SQL conditions joined with AND; assumes the requests table is aliased `r`. */
 	whereClause: string;
 	/** Bind parameters matching the `?` placeholders in whereClause, in order. */
@@ -91,7 +53,7 @@ export interface RequestFilterResult {
  */
 export function buildRequestFilters(
 	searchParams: URLSearchParams,
-	startMs: number,
+	nowMs?: number,
 ): RequestFilterResult {
 	const accountsFilter =
 		searchParams.get("accounts")?.split(",").filter(Boolean) || [];
@@ -101,8 +63,14 @@ export function buildRequestFilters(
 		searchParams.get("apiKeys")?.split(",").filter(Boolean) || [];
 	const statusFilter = searchParams.get("status") || "all";
 
-	const conditions: string[] = ["r.timestamp > ?"];
-	const params: (string | number)[] = [startMs];
+	const config = getRangeConfig(searchParams, nowMs);
+	const { range, startMs, endMs } = config;
+	// Rolling presets historically exclude the cutoff and include requests at now.
+	const conditions =
+		range === "this_month" || range === "last_month" || range === "custom"
+			? ["r.timestamp >= ?", "r.timestamp < ?"]
+			: ["r.timestamp > ?", "r.timestamp <= ?"];
+	const params: (string | number)[] = [startMs, endMs];
 
 	if (accountsFilter.length > 0) {
 		// Handle account filter - map account names to IDs via join.
@@ -157,5 +125,5 @@ export function buildRequestFilters(
 		conditions.push("r.success = FALSE");
 	}
 
-	return { whereClause: conditions.join(" AND "), params };
+	return { ...config, whereClause: conditions.join(" AND "), params };
 }

@@ -13,6 +13,34 @@ import {
 } from "@better-ccflare/database/test-utils";
 import type { APIContext } from "../../types";
 import { createAnalyticsHandler } from "../analytics";
+import { expectInvalidRange, testUsageRanges } from "./usage-ranges";
+
+testUsageRanges("analytics", async (context, params, timestamps) => {
+	for (const [i, timestamp] of timestamps.entries()) {
+		await context.dbOps.getAdapter().run(
+			`INSERT INTO requests (id, timestamp, method, path, model, api_key_id,
+				api_key_name, response_time_ms, cost_usd)
+			 VALUES (?, ?, 'POST', '/v1/messages', 'm', 'k', 'test', ?, 1)`,
+			[String(i), timestamp, 2 ** i],
+		);
+	}
+	params.set("models", "m");
+	const response = await createAnalyticsHandler(context)(params);
+	expect(response.status).toBe(200);
+	const data = await response.json();
+	expect(data.meta.range).toBe(params.get("range"));
+	expect(data.totals.requests).toBe(2);
+	expect(data.timeSeries).toMatchObject([
+		{ requests: 1, avgResponseTime: 2 },
+		{ requests: 1, avgResponseTime: 4 },
+	]);
+	expect(data.modelDistribution).toMatchObject([{ count: 2 }]);
+	expect(data.accountPerformance).toMatchObject([{ requests: 2 }]);
+	expect(data.costByModel).toMatchObject([{ requests: 2 }]);
+	expect(data.apiKeyPerformance).toMatchObject([{ requests: 2 }]);
+	expect(data.accountModelUsage).toMatchObject([{ count: 2 }]);
+	expect(data.modelPerformance).toMatchObject([{ avgResponseTime: 3 }]);
+});
 
 describe("analytics totals on a seeded database", () => {
 	let dbOps: DatabaseOperations;
@@ -72,6 +100,25 @@ describe("analytics totals on a seeded database", () => {
 	});
 
 	afterAll(cleanupTempDbs);
+
+	it("returns the custom range validation error", async () => {
+		await expectInvalidRange(createAnalyticsHandler({ dbOps } as APIContext));
+	});
+
+	it("falls back to 24h and keeps burn rates independent of the range", async () => {
+		const handler = createAnalyticsHandler({ dbOps } as APIContext);
+		const recent = await (
+			await handler(new URLSearchParams("range=bogus"))
+		).json();
+		expect(recent.meta.range).toBe("24h");
+		expect(recent.totals.requests).toBe(3);
+		const historical = await handler(
+			new URLSearchParams("range=custom&from=2001-01-01&to=2001-01-02"),
+		);
+		const { totals } = await historical.json();
+		expect(totals.requests).toBe(0);
+		expect(totals.avgDailyApiCostUsd).toBe(recent.totals.avgDailyApiCostUsd);
+	});
 
 	it("returns the expected totals and token breakdown", async () => {
 		const handler = createAnalyticsHandler({

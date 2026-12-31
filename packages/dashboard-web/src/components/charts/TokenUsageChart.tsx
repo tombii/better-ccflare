@@ -1,6 +1,7 @@
 import { formatTokens } from "@better-ccflare/ui-common";
 import { COLORS } from "../../constants";
 import { formatCompactNumber } from "../../lib/chart-utils";
+import { type ChartRange, getRangeDisplay } from "../../lib/time-range";
 import { BaseAreaChart } from "./BaseAreaChart";
 
 interface TokenUsageChartProps {
@@ -12,7 +13,7 @@ interface TokenUsageChartProps {
 	loading?: boolean;
 	height?: number;
 	viewMode?: "normal" | "cumulative";
-	timeRange?: string;
+	timeRange?: ChartRange;
 }
 
 export function TokenUsageChart({
@@ -22,7 +23,7 @@ export function TokenUsageChart({
 	viewMode = "normal",
 	timeRange = "24h",
 }: TokenUsageChartProps) {
-	const isLongRange = timeRange === "7d" || timeRange === "30d";
+	const { isLongRange } = getRangeDisplay(timeRange);
 
 	const gradient = (
 		<linearGradient id="colorTokens" x1="0" y1="0" x2="0" y2="1">

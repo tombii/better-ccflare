@@ -109,9 +109,7 @@ export function ChartsSection({
 				<Card>
 					<CardHeader>
 						<CardTitle>Request Volume</CardTitle>
-						<CardDescription>
-							Requests per hour over the last 24 hours
-						</CardDescription>
+						<CardDescription>Requests over time</CardDescription>
 					</CardHeader>
 					<CardContent>
 						<BaseAreaChart

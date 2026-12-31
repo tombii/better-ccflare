@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import React, { useMemo, useState } from "react";
 import { COLORS, type TimeRange } from "../../constants";
+import { rangePhrase } from "../../lib/time-range";
 import { BaseLineChart, BasePieChart } from "../charts";
 import { Badge } from "../ui/badge";
 import {
@@ -307,7 +308,7 @@ export const ContextCompositionView = React.memo(
 								</span>
 							</div>
 							<p className="text-xs text-muted-foreground">
-								Requests with a parsed payload in the last {timeRange}
+								Requests with a parsed payload {rangePhrase(timeRange)}
 							</p>
 						</CardContent>
 					</Card>
@@ -376,7 +377,7 @@ export const ContextCompositionView = React.memo(
 									<p className="text-sm text-muted-foreground">
 										Context composition is computed from stored request
 										payloads, but none of the {formatNumber(requestsInRange)}{" "}
-										requests in the last {timeRange} have one. Enable payload
+										requests {rangePhrase(timeRange)} have one. Enable payload
 										storage (the <code>store_payloads</code> config option) and
 										new requests will appear here. Note that payloads are
 										size-capped and cleaned up by retention, so coverage is
@@ -398,7 +399,7 @@ export const ContextCompositionView = React.memo(
 									<CardTitle>Context Composition (Estimated)</CardTitle>
 									<CardDescription>
 										System prompt vs. tool definitions vs. messages, by
-										serialized size in the last {timeRange}
+										serialized size {rangePhrase(timeRange)}
 									</CardDescription>
 								</CardHeader>
 								<CardContent>

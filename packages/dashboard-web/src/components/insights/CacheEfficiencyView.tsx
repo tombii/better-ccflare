@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import type { TimeRange } from "../../constants";
 import { useCostTracking } from "../../hooks/useCostTracking";
+import { rangePhrase } from "../../lib/time-range";
 import { BasePieChart } from "../charts";
 import { Badge } from "../ui/badge";
 import {
@@ -179,7 +180,7 @@ export function CacheEfficiencyView({
 									: "—")}
 						</div>
 						<p className="text-xs text-muted-foreground">
-							Estimated vs. running uncached in the last {timeRange}
+							Estimated vs. running uncached {rangePhrase(timeRange)}
 						</p>
 					</CardContent>
 				</Card>
@@ -213,7 +214,7 @@ export function CacheEfficiencyView({
 							{formatNumber(totals?.requests ?? 0)}
 						</div>
 						<p className="text-xs text-muted-foreground">
-							Requests analyzed in the last {timeRange}
+							Requests analyzed {rangePhrase(timeRange)}
 						</p>
 					</CardContent>
 				</Card>
@@ -253,7 +254,7 @@ export function CacheEfficiencyView({
 					<CardHeader>
 						<CardTitle>Input Token Composition</CardTitle>
 						<CardDescription>
-							Uncached vs. cached input tokens in the last {timeRange}
+							Uncached vs. cached input tokens {rangePhrase(timeRange)}
 						</CardDescription>
 					</CardHeader>
 					<CardContent>

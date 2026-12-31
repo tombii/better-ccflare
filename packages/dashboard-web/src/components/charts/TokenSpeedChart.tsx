@@ -1,6 +1,7 @@
 import { formatTokensPerSecond } from "@better-ccflare/ui-common";
 import { COLORS } from "../../constants";
 import { formatCompactNumber } from "../../lib/chart-utils";
+import { type ChartRange, getRangeDisplay } from "../../lib/time-range";
 import { BaseAreaChart } from "./BaseAreaChart";
 
 interface TokenSpeedChartProps {
@@ -11,7 +12,7 @@ interface TokenSpeedChartProps {
 	}>;
 	loading?: boolean;
 	height?: number;
-	timeRange?: string;
+	timeRange?: ChartRange;
 }
 
 export function TokenSpeedChart({
@@ -20,7 +21,7 @@ export function TokenSpeedChart({
 	height = 400,
 	timeRange = "24h",
 }: TokenSpeedChartProps) {
-	const isLongRange = timeRange === "7d" || timeRange === "30d";
+	const { isLongRange } = getRangeDisplay(timeRange);
 
 	// Filter out null values for better chart display
 	const filteredData = data.map((point) => ({

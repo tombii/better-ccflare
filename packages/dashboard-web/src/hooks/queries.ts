@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type RequestPayload, type RequestSummary } from "../api";
 import { REFRESH_INTERVALS } from "../constants";
 import { queryKeys } from "../lib/query-keys";
+import type { RangeSelection } from "../lib/time-range";
 import { getRequestsSseSeq } from "./useRequestStream";
 
 /**
@@ -173,7 +174,7 @@ export const useStats = (
 };
 
 export const useAnalytics = (
-	timeRange: string,
+	timeRange: RangeSelection,
 	filters: {
 		accounts?: string[];
 		models?: string[];
@@ -236,7 +237,6 @@ export const useAnalytics = (
 		refetchInterval: 60000,
 		refetchIntervalInBackground: false,
 		gcTime: 15 * 60 * 1000,
-		enabled: !!timeRange,
 		retry: (failureCount, error) => {
 			logger.debug(`Analytics query retry attempt ${failureCount + 1}`, {
 				error: error instanceof Error ? error.message : String(error),
@@ -248,7 +248,10 @@ export const useAnalytics = (
 	});
 };
 
-export const useCacheInsights = (timeRange: string, threshold?: number) => {
+export const useCacheInsights = (
+	timeRange: RangeSelection,
+	threshold?: number,
+) => {
 	return useQuery({
 		queryKey: queryKeys.insightsCache(timeRange, threshold),
 		queryFn: () => api.getCacheInsights(timeRange, threshold),
@@ -256,11 +259,10 @@ export const useCacheInsights = (timeRange: string, threshold?: number) => {
 		refetchInterval: 60000,
 		refetchIntervalInBackground: false,
 		gcTime: 15 * 60 * 1000,
-		enabled: !!timeRange,
 	});
 };
 
-export const useUsageHistory = (account: string, range: string) => {
+export const useUsageHistory = (account: string, range: RangeSelection) => {
 	return useQuery({
 		queryKey: queryKeys.usageHistory(account, range),
 		queryFn: () => api.getUsageHistory(account, range),
@@ -296,7 +298,7 @@ export const useApiKeyUsage = (
 	});
 };
 
-export const useContextInsights = (timeRange: string) => {
+export const useContextInsights = (timeRange: RangeSelection) => {
 	return useQuery({
 		queryKey: queryKeys.insightsContext(timeRange),
 		queryFn: () => api.getContextInsights(timeRange),
@@ -304,11 +306,10 @@ export const useContextInsights = (timeRange: string) => {
 		refetchInterval: 60000,
 		refetchIntervalInBackground: false,
 		gcTime: 15 * 60 * 1000,
-		enabled: !!timeRange,
 	});
 };
 
-export const useAnomalyInsights = (timeRange: string) => {
+export const useAnomalyInsights = (timeRange: RangeSelection) => {
 	return useQuery({
 		queryKey: queryKeys.insightsAnomalies(timeRange),
 		queryFn: () => api.getAnomalyInsights(timeRange),
@@ -316,7 +317,6 @@ export const useAnomalyInsights = (timeRange: string) => {
 		refetchInterval: 60000,
 		refetchIntervalInBackground: false,
 		gcTime: 15 * 60 * 1000,
-		enabled: !!timeRange,
 	});
 };
 

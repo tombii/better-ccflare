@@ -28,6 +28,7 @@ import type {
 	UsageHistoryResponse,
 } from "@better-ccflare/types";
 import { API_LIMITS, API_TIMEOUT } from "./constants";
+import type { RangeSelection } from "./lib/time-range";
 
 // Re-export types with dashboard-specific aliases for backward compatibility
 export type Account = AccountResponse & {
@@ -145,6 +146,15 @@ export interface ReauthNeededResponse {
 	data: {
 		accounts: TokenHealthResponse[];
 	};
+}
+
+function rangeParams({ range, from, to }: RangeSelection) {
+	const params = new URLSearchParams({ range });
+	if (range === "custom" && from && to) {
+		params.set("from", from);
+		params.set("to", to);
+	}
+	return params;
 }
 
 class API extends HttpClient {
@@ -1246,7 +1256,7 @@ class API extends HttpClient {
 	}
 
 	async getAnalytics(
-		range = "24h",
+		range: RangeSelection = { range: "24h" },
 		filters?: {
 			accounts?: string[];
 			models?: string[];
@@ -1256,7 +1266,7 @@ class API extends HttpClient {
 		mode: "normal" | "cumulative" = "normal",
 		modelBreakdown?: boolean,
 	): Promise<AnalyticsResponse> {
-		const params = new URLSearchParams({ range });
+		const params = rangeParams(range);
 
 		if (filters?.accounts?.length) {
 			params.append("accounts", filters.accounts.join(","));
@@ -1331,10 +1341,10 @@ class API extends HttpClient {
 	}
 
 	async getCacheInsights(
-		range = "24h",
+		range: RangeSelection = { range: "24h" },
 		threshold?: number,
 	): Promise<CacheInsightsResponse> {
-		const params = new URLSearchParams({ range });
+		const params = rangeParams(range);
 
 		if (threshold !== undefined) {
 			params.append("threshold", String(threshold));
@@ -1346,13 +1356,13 @@ class API extends HttpClient {
 	}
 
 	async getAnomalyInsights(
-		range = "24h",
+		range: RangeSelection = { range: "24h" },
 		options?: {
 			zScoreThreshold?: number;
 			maxEventsPerDetector?: number;
 		},
 	): Promise<AnomalyInsightsResponse> {
-		const params = new URLSearchParams({ range });
+		const params = rangeParams(range);
 		if (options?.zScoreThreshold !== undefined) {
 			params.append("zScoreThreshold", String(options.zScoreThreshold));
 		}
@@ -1369,9 +1379,10 @@ class API extends HttpClient {
 
 	async getUsageHistory(
 		account: string,
-		range = "24h",
+		range: RangeSelection = { range: "24h" },
 	): Promise<UsageHistoryResponse> {
-		const params = new URLSearchParams({ account, range });
+		const params = rangeParams(range);
+		params.set("account", account);
 		return this.get<UsageHistoryResponse>(
 			`/api/usage-history?${params.toString()}`,
 		);
@@ -1396,8 +1407,10 @@ class API extends HttpClient {
 		);
 	}
 
-	async getContextInsights(range = "24h"): Promise<ContextInsightsResponse> {
-		const params = new URLSearchParams({ range });
+	async getContextInsights(
+		range: RangeSelection = { range: "24h" },
+	): Promise<ContextInsightsResponse> {
+		const params = rangeParams(range);
 
 		return this.get<ContextInsightsResponse>(
 			`/api/insights/context?${params.toString()}`,
@@ -1407,7 +1420,9 @@ class API extends HttpClient {
 	// Batch analytics requests for improved performance
 	async getBatchAnalytics(
 		requests: Array<{
-			range?: string;
+			range?: RangeSelection["range"];
+			from?: string;
+			to?: string;
 			filters?: {
 				accounts?: string[];
 				models?: string[];

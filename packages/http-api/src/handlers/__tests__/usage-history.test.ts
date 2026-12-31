@@ -1,6 +1,25 @@
 import { describe, expect, it } from "bun:test";
 import type { UsageSnapshotRow } from "@better-ccflare/types";
 import { createUsageHistoryHandler } from "../usage-history";
+import { expectInvalidRange, testUsageRanges } from "./usage-ranges";
+
+testUsageRanges("usage history", async (context, params, timestamps) => {
+	for (const timestamp of timestamps) {
+		await context.dbOps.getAdapter().run(
+			`INSERT INTO usage_snapshots (account_id, timestamp, window_key, utilization)
+			 VALUES ('acc1', ?, 'five_hour', 10)`,
+			[timestamp],
+		);
+	}
+	params.set("account", "acc1");
+	const response = await createUsageHistoryHandler(context)(params);
+	expect(response.status).toBe(200);
+	const data = await response.json();
+	expect(data.range).toBe(params.get("range"));
+	expect(data.windows).toMatchObject([
+		{ points: [{ t: timestamps[1] }, { t: timestamps[2] }] },
+	]);
+});
 
 // Captures the opts passed to getUsageHistory so we can assert filter forwarding.
 function makeContext(rows: UsageSnapshotRow[]) {
@@ -25,6 +44,11 @@ function makeContext(rows: UsageSnapshotRow[]) {
 }
 
 describe("createUsageHistoryHandler", () => {
+	it("returns the custom range validation error", async () => {
+		const { context } = makeContext([]);
+		await expectInvalidRange(createUsageHistoryHandler(context));
+	});
+
 	it("400s when account is missing", async () => {
 		const { context } = makeContext([]);
 		const handler = createUsageHistoryHandler(context);

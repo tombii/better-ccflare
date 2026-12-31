@@ -5,6 +5,7 @@ import {
 } from "@better-ccflare/core";
 import {
 	errorResponse,
+	HttpError,
 	InternalServerError,
 	jsonResponse,
 } from "@better-ccflare/http-common";
@@ -41,7 +42,7 @@ import {
 	type PayloadAnalysis,
 } from "../services/context-insights";
 import type { APIContext } from "../types";
-import { buildRequestFilters, getRangeConfig } from "../utils/query-filters";
+import { buildRequestFilters } from "../utils/query-filters";
 
 const log = new Logger("InsightsHandler");
 
@@ -83,20 +84,18 @@ function parseThresholdPercent(raw: string | null): number {
  */
 export function createCacheInsightsHandler(context: APIContext) {
 	return async (searchParams: URLSearchParams): Promise<Response> => {
-		const db = context.dbOps.getAdapter();
-		// Normalize the raw query param so meta.range reflects the window used.
-		const { startMs, range } = getRangeConfig(
-			searchParams.get("range") ?? "24h",
-		);
-		const { whereClause, params: queryParams } = buildRequestFilters(
-			searchParams,
-			startMs,
-		);
 		const thresholdPercent = parseThresholdPercent(
 			searchParams.get("threshold"),
 		);
 
 		try {
+			const {
+				range,
+				whereClause,
+				params: queryParams,
+			} = buildRequestFilters(searchParams);
+			const db = context.dbOps.getAdapter();
+
 			// account x model (also the source for byModel and totals)
 			const accountModelSqlRows = await db.query<GroupedTokenSqlRow>(
 				`
@@ -179,6 +178,7 @@ export function createCacheInsightsHandler(context: APIContext) {
 			}
 			return jsonResponse(result);
 		} catch (error) {
+			if (error instanceof HttpError) return errorResponse(error);
 			log.error("Cache insights error:", error);
 			return errorResponse(
 				InternalServerError("Failed to fetch cache insights data"),
@@ -259,17 +259,7 @@ export function parseDetectorParam(
  */
 export function createAnomalyInsightsHandler(context: APIContext) {
 	return async (searchParams: URLSearchParams): Promise<Response> => {
-		const db = context.dbOps.getAdapter();
-		const { startMs, range } = getRangeConfig(
-			searchParams.get("range") ?? "24h",
-		);
-		const { whereClause, params: queryParams } = buildRequestFilters(
-			searchParams,
-			startMs,
-		);
-
 		const options = {
-			range,
 			zScoreThreshold: parseDetectorParam(
 				searchParams.get("zScoreThreshold"),
 				DEFAULT_Z_SCORE_THRESHOLD,
@@ -333,6 +323,15 @@ export function createAnomalyInsightsHandler(context: APIContext) {
 		};
 
 		try {
+			const {
+				range,
+				startMs,
+				endMs,
+				whereClause,
+				params: queryParams,
+			} = buildRequestFilters(searchParams);
+			const db = context.dbOps.getAdapter();
+
 			// Safety cap on the batch fetch: scan at most the most recent
 			// MAX_ANOMALY_SCAN_ROWS rows (fetch one extra to detect truncation).
 			const sqlRows = await db.query<AnomalyRequestSqlRow>(
@@ -388,7 +387,7 @@ export function createAnomalyInsightsHandler(context: APIContext) {
 			// buildAnomalyInsightsResponse regardless of which range was picked.
 			const baselineWindowMinutes = Math.max(
 				0,
-				Math.round((Date.now() - startMs) / 60_000),
+				Math.round((endMs - startMs) / 60_000),
 			);
 
 			return jsonResponse(
@@ -396,10 +395,11 @@ export function createAnomalyInsightsHandler(context: APIContext) {
 					baselineRows: rows,
 					scoringRows: rows,
 					rates,
-					options: { ...options, baselineWindowMinutes, truncated },
+					options: { ...options, range, baselineWindowMinutes, truncated },
 				}),
 			);
 		} catch (error) {
+			if (error instanceof HttpError) return errorResponse(error);
 			log.error("Anomaly insights error:", error);
 			return errorResponse(
 				InternalServerError("Failed to fetch anomaly insights data"),
@@ -489,14 +489,6 @@ function toContextGrowthRow(row: ContextGrowthSqlRow): ContextGrowthRow {
  */
 export function createContextInsightsHandler(context: APIContext) {
 	return async (searchParams: URLSearchParams): Promise<Response> => {
-		const db = context.dbOps.getAdapter();
-		const { startMs, range } = getRangeConfig(
-			searchParams.get("range") ?? "24h",
-		);
-		const { whereClause, params: queryParams } = buildRequestFilters(
-			searchParams,
-			startMs,
-		);
 		const limit = parseDetectorParam(
 			searchParams.get("limit"),
 			DEFAULT_PAYLOAD_SCAN_LIMIT,
@@ -520,6 +512,13 @@ export function createContextInsightsHandler(context: APIContext) {
 		);
 
 		try {
+			const {
+				range,
+				whereClause,
+				params: queryParams,
+			} = buildRequestFilters(searchParams);
+			const db = context.dbOps.getAdapter();
+
 			// Coverage: how many requests in the window have a stored payload at
 			// all — payload storage is optional, so this can be far below 100%.
 			const coverageRows = await db.query<ContextCoverageSqlRow>(
@@ -630,6 +629,7 @@ export function createContextInsightsHandler(context: APIContext) {
 				}),
 			);
 		} catch (error) {
+			if (error instanceof HttpError) return errorResponse(error);
 			log.error("Context insights error:", error);
 			return errorResponse(
 				InternalServerError("Failed to fetch context insights data"),

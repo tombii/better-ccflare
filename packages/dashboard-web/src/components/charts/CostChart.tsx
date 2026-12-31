@@ -1,6 +1,7 @@
 import { formatCost } from "@better-ccflare/ui-common";
 import { COLORS } from "../../constants";
 import { formatCompactCurrency } from "../../lib/chart-utils";
+import { type ChartRange, getRangeDisplay } from "../../lib/time-range";
 import { BaseAreaChart } from "./BaseAreaChart";
 
 interface CostChartProps {
@@ -12,7 +13,7 @@ interface CostChartProps {
 	loading?: boolean;
 	height?: number;
 	viewMode?: "normal" | "cumulative";
-	timeRange?: string;
+	timeRange?: ChartRange;
 }
 
 export function CostChart({
@@ -22,7 +23,7 @@ export function CostChart({
 	viewMode = "normal",
 	timeRange = "24h",
 }: CostChartProps) {
-	const isLongRange = timeRange === "7d" || timeRange === "30d";
+	const { isLongRange } = getRangeDisplay(timeRange);
 
 	const gradient = (
 		<linearGradient id="colorCost" x1="0" y1="0" x2="0" y2="1">

@@ -1,18 +1,12 @@
-import { CalendarDays, RefreshCw } from "lucide-react";
-import type { TimeRange } from "../../constants";
+import { RefreshCw } from "lucide-react";
+import type { RangeSelection } from "../../lib/time-range";
+import { TimeRangeSelector } from "../overview/TimeRangeSelector";
 import { Button } from "../ui/button";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "../ui/select";
 import { AnalyticsFilters, type FilterState } from "./AnalyticsFilters";
 
 interface AnalyticsControlsProps {
-	timeRange: TimeRange;
-	setTimeRange: (range: TimeRange) => void;
+	timeRange: RangeSelection;
+	setTimeRange: (range: RangeSelection) => void;
 	viewMode: "normal" | "cumulative";
 	setViewMode: (mode: "normal" | "cumulative") => void;
 	filters: FilterState;
@@ -44,24 +38,9 @@ export function AnalyticsControls({
 	onRefresh,
 }: AnalyticsControlsProps) {
 	return (
-		<div className="flex flex-col sm:flex-row gap-4 justify-between">
-			<div className="flex flex-wrap gap-2">
-				<Select
-					value={timeRange}
-					onValueChange={(v) => setTimeRange(v as TimeRange)}
-				>
-					<SelectTrigger className="w-32">
-						<CalendarDays className="h-4 w-4 mr-2" />
-						<SelectValue />
-					</SelectTrigger>
-					<SelectContent>
-						<SelectItem value="1h">Last Hour</SelectItem>
-						<SelectItem value="6h">Last 6 Hours</SelectItem>
-						<SelectItem value="24h">Last 24 Hours</SelectItem>
-						<SelectItem value="7d">Last 7 Days</SelectItem>
-						<SelectItem value="30d">Last 30 Days</SelectItem>
-					</SelectContent>
-				</Select>
+		<div className="flex flex-col sm:flex-row flex-wrap gap-4 justify-between">
+			<div className="flex flex-wrap items-end gap-2 min-w-0">
+				<TimeRangeSelector value={timeRange} onChange={setTimeRange} />
 
 				<AnalyticsFilters
 					filters={filters}

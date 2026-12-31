@@ -1,9 +1,13 @@
-import { TIME_RANGES, type TimeRange } from "@better-ccflare/ui-constants";
+import type { TimeRange } from "@better-ccflare/ui-constants";
+import { isValid, parseISO } from "date-fns";
 import type { FilterState } from "../components/analytics/AnalyticsFilters";
+import { isValidCustomRange, rangeOptions } from "./time-range";
 
 export type AnalyticsUrlState = {
 	viewMode: "normal" | "cumulative";
 	timeRange: TimeRange;
+	from?: string;
+	to?: string;
 	selectedMetric: AnalyticsMetric;
 	modelBreakdown: boolean;
 	filters: FilterState;
@@ -35,12 +39,13 @@ const METRIC_VALUES = [
 export type AnalyticsMetric = (typeof METRIC_VALUES)[number];
 
 const STATUS_VALUES = ["all", "success", "error"] as const;
-const RANGE_VALUES = Object.keys(TIME_RANGES) as readonly TimeRange[];
 
 // Query-string keys this feature owns. Used to decide URL-vs-storage hydration.
 const PARAM_KEYS = [
 	"view",
 	"range",
+	"from",
+	"to",
 	"metric",
 	"breakdown",
 	"accounts",
@@ -72,6 +77,29 @@ function asRecord(value: unknown): Record<string, unknown> {
 		: {};
 }
 
+function isTimestamp(value: unknown): value is string {
+	return (
+		typeof value === "string" &&
+		/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) &&
+		isValid(parseISO(value))
+	);
+}
+
+function normalizeRange(
+	raw: Record<string, unknown>,
+): Pick<AnalyticsUrlState, "timeRange" | "from" | "to"> {
+	const timeRange = oneOf(
+		raw.timeRange,
+		rangeOptions,
+		DEFAULT_ANALYTICS_STATE.timeRange,
+	);
+	if (timeRange !== "custom") return { timeRange };
+	const { from, to } = raw;
+	return isTimestamp(from) && isTimestamp(to) && isValidCustomRange(from, to)
+		? { timeRange, from, to }
+		: { timeRange: DEFAULT_ANALYTICS_STATE.timeRange };
+}
+
 /**
  * Coerce arbitrary input (decoded URL params or parsed localStorage) into a
  * valid AnalyticsUrlState. Invalid scalars fall back to their default, and the
@@ -86,7 +114,7 @@ export function normalizeState(input: unknown): AnalyticsUrlState {
 		raw.modelBreakdown === true || raw.modelBreakdown === "true";
 	return {
 		viewMode,
-		timeRange: oneOf(raw.timeRange, RANGE_VALUES, "1h"),
+		...normalizeRange(raw),
 		selectedMetric: oneOf(raw.selectedMetric, METRIC_VALUES, "requests"),
 		modelBreakdown: viewMode === "cumulative" ? false : breakdown,
 		filters: {
@@ -104,7 +132,12 @@ export function encodeAnalyticsState(
 ): URLSearchParams {
 	const params = new URLSearchParams();
 	if (state.viewMode !== "normal") params.set("view", state.viewMode);
-	if (state.timeRange !== "1h") params.set("range", state.timeRange);
+	const { timeRange, from, to } = normalizeRange(state);
+	if (timeRange !== "1h") params.set("range", timeRange);
+	if (from && to) {
+		params.set("from", from);
+		params.set("to", to);
+	}
 	if (state.selectedMetric !== "requests")
 		params.set("metric", state.selectedMetric);
 	if (state.modelBreakdown && state.viewMode !== "cumulative")
@@ -125,6 +158,8 @@ export function decodeAnalyticsState(
 	return normalizeState({
 		viewMode: params.get("view") ?? undefined,
 		timeRange: params.get("range") ?? undefined,
+		from: params.get("from"),
+		to: params.get("to"),
 		selectedMetric: params.get("metric") ?? undefined,
 		modelBreakdown: params.get("breakdown") ?? undefined,
 		filters: {

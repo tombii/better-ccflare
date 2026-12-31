@@ -25,6 +25,7 @@ export function buildUsageChartData(
 	windows: UsageHistoryWindowSeries[],
 	now: number,
 	horizonMs: number,
+	showForecast = true,
 ): {
 	rows: ChartRow[];
 	windowKeys: string[];
@@ -45,11 +46,12 @@ export function buildUsageChartData(
 
 	// The single nearest reset > now across all windows (within the horizon). A
 	// far-horizon window's forecast is capped here so it can't stretch the domain.
-	const markers = resetMarkers(windows, now, horizonMs);
+	const markers = showForecast ? resetMarkers(windows, now, horizonMs) : [];
 	const nearestResetX = markers[0]?.x ?? null;
 
 	for (const w of windows) {
 		for (const p of w.points) ensureRow(p.t)[w.window] = p.utilization;
+		if (!showForecast) continue;
 
 		const { state, etaExhaustMs, resetsAtMs, slopePerHour } = w.prediction;
 		if (state === "rising" && etaExhaustMs != null && w.points.length > 0) {

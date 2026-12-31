@@ -9,9 +9,10 @@ import { AlertTriangle } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { api } from "../../api";
-import { COLORS } from "../../constants";
+import { COLORS, TIME_RANGES } from "../../constants";
 import { useApiKeys, useApiKeyUsage } from "../../hooks/queries";
 import { useCostTracking } from "../../hooks/useCostTracking";
+import { isValidCustomRange, rangeOptions } from "../../lib/time-range";
 import {
 	ApiKeyResetSpendDialog,
 	type ResetSpendKey,
@@ -39,17 +40,6 @@ import {
 	pickDefaultApiKey,
 	sortKeysActiveFirst,
 } from "./tab-helpers";
-
-const RANGES = [
-	{ value: "1h", label: "1h" },
-	{ value: "6h", label: "6h" },
-	{ value: "24h", label: "24h" },
-	{ value: "7d", label: "7d" },
-	{ value: "30d", label: "30d" },
-	{ value: "this_month", label: "This month" },
-	{ value: "last_month", label: "Last month" },
-	{ value: "custom", label: "Custom" },
-];
 
 interface StatTileProps {
 	label: string;
@@ -97,10 +87,7 @@ export function ApiKeyUsageTab() {
 	const { data: apiKeys } = useApiKeys({ enabled: canManage });
 	const { enabled } = useCostTracking();
 	const costTrackingEnabled = enabled === true;
-	const fromMs = new Date(from).getTime();
-	const toMs = new Date(to).getTime();
-	const validCustom =
-		Number.isFinite(fromMs) && Number.isFinite(toMs) && fromMs < toMs;
+	const validCustom = range === "custom" && isValidCustomRange(from, to);
 	// Wait for access to resolve before trusting a linked key. API-only callers
 	// always use their own identity, even when the query string names another key.
 	const selectedId = session
@@ -111,12 +98,8 @@ export function ApiKeyUsageTab() {
 	const { data, isLoading, error } = useApiKeyUsage(
 		selectedId,
 		range,
-		range === "custom" && validCustom
-			? new Date(fromMs).toISOString()
-			: undefined,
-		range === "custom" && validCustom
-			? new Date(toMs).toISOString()
-			: undefined,
+		validCustom ? new Date(from).toISOString() : undefined,
+		validCustom ? new Date(to).toISOString() : undefined,
 	);
 	const [resetSpendKey, setResetSpendKey] = useState<ResetSpendKey | null>(
 		null,
@@ -174,9 +157,9 @@ export function ApiKeyUsageTab() {
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
-						{RANGES.map((option) => (
-							<SelectItem key={option.value} value={option.value}>
-								{option.label}
+						{rangeOptions.map((option) => (
+							<SelectItem key={option} value={option}>
+								{/^\d/.test(option) ? option : TIME_RANGES[option]}
 							</SelectItem>
 						))}
 					</SelectContent>

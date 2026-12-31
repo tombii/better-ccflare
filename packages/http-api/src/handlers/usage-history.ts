@@ -2,6 +2,7 @@
 import {
 	BadRequest,
 	errorResponse,
+	HttpError,
 	InternalServerError,
 	jsonResponse,
 } from "@better-ccflare/http-common";
@@ -25,18 +26,15 @@ export function createUsageHistoryHandler(context: APIContext) {
 				BadRequest("Missing required 'account' query parameter"),
 			);
 		}
-		// getRangeConfig returns the normalized effective `range` (unknown values
-		// fall back to 24h) — echo that in the response so it matches startMs.
-		const { startMs, range } = getRangeConfig(
-			searchParams.get("range") ?? "24h",
-		);
 		const windowKey = searchParams.get("window") ?? undefined;
 
 		try {
+			const { startMs, endMs, range } = getRangeConfig(searchParams);
 			const rows = await context.dbOps.getUsageHistory({
 				accountId,
 				windowKey,
 				since: startMs,
+				until: endMs - 1, // getSeries uses an inclusive upper bound.
 			});
 
 			const byWindow = new Map<string, PredictionPoint[]>();
@@ -61,6 +59,7 @@ export function createUsageHistoryHandler(context: APIContext) {
 			const response: UsageHistoryResponse = { accountId, range, windows };
 			return jsonResponse(response);
 		} catch (error) {
+			if (error instanceof HttpError) return errorResponse(error);
 			log.error("Usage history error:", error);
 			return errorResponse(
 				InternalServerError("Failed to fetch usage history"),

@@ -30,6 +30,7 @@ import {
 	computeScopedPoolUsage,
 	formatFamilyLabel,
 } from "../lib/pool-usage";
+import { getRangeDisplay, type RangeSelection } from "../lib/time-range";
 import { CostTrackingNotice } from "./CostTrackingNotice";
 import { ChartsSection } from "./overview/ChartsSection";
 import { LoadingSkeleton } from "./overview/LoadingSkeleton";
@@ -52,7 +53,7 @@ export const OverviewTab = React.memo(() => {
 	const { data: stats, isLoading: statsLoading } = useStats(
 		REFRESH_INTERVALS.default,
 	);
-	const [timeRange, setTimeRange] = useState("24h");
+	const [timeRange, setTimeRange] = useState<RangeSelection>({ range: "24h" });
 	const { data: analytics, isLoading: analyticsLoading } = useAnalytics(
 		timeRange,
 		{ accounts: [], models: [], status: "all" },
@@ -135,24 +136,7 @@ export const OverviewTab = React.memo(() => {
 		[],
 	);
 
-	// Memoize trend period description
-	const getTrendPeriod = useCallback((range: string): string => {
-		switch (range) {
-			case "1h":
-				return "previous minute";
-			case "6h":
-				return "previous 5 minutes";
-			case "24h":
-				return "previous hour";
-			case "7d":
-				return "previous hour";
-			case "30d":
-				return "previous day";
-			default:
-				return "previous period";
-		}
-	}, []);
-
+	const { dateFormat, trendPeriod } = getRangeDisplay(timeRange);
 	const loading = statsLoading || analyticsLoading || accountsLoading;
 	const combinedData =
 		stats && analytics && accounts ? { stats, analytics, accounts } : null;
@@ -161,7 +145,7 @@ export const OverviewTab = React.memo(() => {
 	const timeSeriesData = useMemo(() => {
 		if (!analytics) return [];
 		return analytics.timeSeries.map((point) => ({
-			time: format(new Date(point.ts), "HH:mm"),
+			time: format(point.ts, dateFormat),
 			requests: point.requests,
 			successRate: point.successRate,
 			responseTime: Math.round(point.avgResponseTime),
@@ -170,7 +154,7 @@ export const OverviewTab = React.memo(() => {
 			apiCost: point.apiCostUsd ?? 0,
 			tokensPerSecond: point.avgTokensPerSecond || 0,
 		}));
-	}, [analytics]);
+	}, [analytics, dateFormat]);
 
 	// Memoize percentage changes calculation
 	const trends = useMemo(() => {
@@ -239,8 +223,6 @@ export const OverviewTab = React.memo(() => {
 		return <LoadingSkeleton />;
 	}
 
-	const trendPeriod = getTrendPeriod(timeRange);
-
 	// Use analytics data for model distribution
 	const modelData =
 		analytics?.modelDistribution?.map((model) => ({
@@ -260,7 +242,7 @@ export const OverviewTab = React.memo(() => {
 			<StorageIntegrityBanner />
 
 			{/* Header with Time Range Selector */}
-			<div className="flex justify-between items-center">
+			<div className="flex flex-wrap gap-2 justify-between items-center">
 				<h2 className="text-2xl font-semibold">Overview</h2>
 				<TimeRangeSelector value={timeRange} onChange={setTimeRange} />
 			</div>

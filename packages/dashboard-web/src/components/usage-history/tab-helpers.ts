@@ -1,3 +1,6 @@
+import { apiKeyLimitWindowBounds } from "@better-ccflare/core";
+import type { RangeSelection } from "../../lib/time-range";
+
 /**
  * Pure, structural helpers for the Usage History tab. Kept decoupled from the
  * full AccountResponse type so they stay trivially testable.
@@ -30,12 +33,13 @@ export function sortAccountsActiveFirst<T extends AccountLike>(
 	return [...accounts].sort((a, b) => Number(!!a.paused) - Number(!!b.paused));
 }
 
-/**
- * Milliseconds spanned by a range string. Mirrors the endpoint's range set
- * (getRangeConfig: 1h/6h/24h/7d/30d) and its 24h fallback for anything else,
- * so the chart's forward horizon matches the selected range.
- */
-export function rangeToMs(range: string): number {
+/** Match the chart's forward horizon to the selected range. */
+export function rangeToMs(
+	selection: RangeSelection | string,
+	now = Date.now(),
+): number {
+	const { range, from, to } =
+		typeof selection === "string" ? { range: selection } : selection;
 	const H = 60 * 60 * 1000;
 	switch (range) {
 		case "1h":
@@ -48,14 +52,41 @@ export function rangeToMs(range: string): number {
 			return 7 * 24 * H;
 		case "30d":
 			return 30 * 24 * H;
+		case "custom":
+			return from && to ? Date.parse(to) - Date.parse(from) : 24 * H;
+		case "this_month":
+		case "last_month": {
+			const { startMs } = apiKeyLimitWindowBounds("month", "calendar", now);
+			if (range === "this_month") return now - startMs;
+			const previous = apiKeyLimitWindowBounds(
+				"month",
+				"calendar",
+				startMs - 1,
+			);
+			return previous.endMs - previous.startMs;
+		}
 		default:
 			return 24 * H;
 	}
 }
 
-/** Empty-state message for the chart, based on the selected account. */
-export function usageEmptyStateMessage(account?: AccountLike): string {
+export function isPastRange(
+	{ range, to }: RangeSelection,
+	now: number,
+): boolean {
+	return (
+		range === "last_month" ||
+		(range === "custom" && !!to && Date.parse(to) <= now)
+	);
+}
+
+/** Empty-state message for the chart, based on the selected account and range. */
+export function usageEmptyStateMessage(
+	account?: AccountLike,
+	past = false,
+): string {
 	if (!account) return "Select an account to view its usage history.";
+	if (past) return "No usage data was recorded for this period.";
 	if (account.paused)
 		return "Account is paused — usage isn't polled while paused. Resume it to start collecting history.";
 	return "Collecting usage data… (first points appear within ~1 minute).";

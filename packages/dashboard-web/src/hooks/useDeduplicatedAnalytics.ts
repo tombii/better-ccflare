@@ -1,10 +1,11 @@
 import type { AnalyticsResponse } from "@better-ccflare/types";
 import { useCallback, useEffect, useRef } from "react";
 import { api } from "../api";
+import type { RangeSelection } from "../lib/time-range";
 import { useRequestDeduplication } from "./useRequestBatching";
 
 interface AnalyticsParams {
-	timeRange: string;
+	timeRange: RangeSelection;
 	filters: {
 		accounts?: string[];
 		models?: string[];
